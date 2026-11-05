@@ -3,7 +3,7 @@
 //! Coordinates follow the shape sheet: y grows **up**, a shape's local origin is its bottom-left
 //! corner, and `(PinX, PinY)` in the parent is where the local `(LocPinX, LocPinY)` sits.
 
-use visiocraft_geom::kurbo::{Affine, Arc, BezPath, Point, Rect, Shape as _, Vec2};
+use visiocraft_geom::kurbo::{Affine, Arc, BezPath, ParamCurveNearest as _, Point, Rect, Shape as _, Vec2};
 
 use crate::shape::{RowKind, Shape, ShapeId, geom_cell};
 use crate::{Document, Page, names};
@@ -74,10 +74,20 @@ fn arc3(path: &mut BezPath, from: Point, mid: Point, to: Point) {
 
 /// The shape's path in local coordinates (one sub-path per geometry section).
 pub fn local_path(doc: &Document, shape: &Shape) -> BezPath {
+    let mut path = BezPath::new();
+    for (p, _, _) in local_sections(doc, shape) {
+        path.extend(p.elements().iter().copied());
+    }
+    path
+}
+
+/// Each geometry section's path in local coordinates, with its `no_fill` and `no_line` flags.
+pub fn local_sections(doc: &Document, shape: &Shape) -> Vec<(BezPath, bool, bool)> {
     let w = finite(doc.num(shape, names::WIDTH));
     let h = finite(doc.num(shape, names::HEIGHT));
-    let mut path = BezPath::new();
-    for (si, sec) in doc.geometry(shape).iter().enumerate() {
+    let mut out = Vec::new();
+    for (si, sec) in doc.geometry(shape).iter().enumerate().take(64) {
+        let mut path = BezPath::new();
         let s = si + 1;
         let mut cur = Point::ZERO;
         let mut started = false;
@@ -164,8 +174,9 @@ pub fn local_path(doc: &Document, shape: &Shape) -> BezPath {
                 }
             }
         }
+        out.push((path, sec.no_fill, sec.no_line));
     }
-    path
+    out
 }
 
 /// The shape's path in page coordinates.
@@ -214,12 +225,48 @@ pub fn control_points(doc: &Document, page: &Page, shape: &Shape) -> Vec<Point> 
         .collect()
 }
 
-/// Ids of shapes whose bounds contain the point (topmost first).
+/// Distance from `p` to a path's outline (curves flattened).
+pub fn distance_to_path(path: &BezPath, p: Point) -> f64 {
+    use visiocraft_geom::kurbo::{Line, PathEl};
+    let mut best = f64::INFINITY;
+    let mut last: Option<Point> = None;
+    let mut start: Option<Point> = None;
+    visiocraft_geom::kurbo::flatten(path, 0.01, |el| match el {
+        PathEl::MoveTo(a) => {
+            last = Some(a);
+            start = Some(a);
+        }
+        PathEl::LineTo(b) => {
+            if let Some(a) = last {
+                best = best.min(Line::new(a, b).nearest(p, 1e-6).distance_sq.sqrt());
+            }
+            last = Some(b);
+        }
+        PathEl::ClosePath => {
+            if let (Some(a), Some(b)) = (last, start) {
+                best = best.min(Line::new(a, b).nearest(p, 1e-6).distance_sq.sqrt());
+            }
+        }
+        _ => {}
+    });
+    best
+}
+
+/// Ids of shapes under the point (topmost first): 2-D shapes by their bounds, connectors and
+/// lines by their path (within 0.06 in), so a long connector doesn't steal clicks.
 pub fn hit_test(doc: &Document, page: &Page, p: Point) -> Vec<ShapeId> {
     let mut hits: Vec<ShapeId> = page
         .paint_order()
         .into_iter()
-        .filter(|id| page.shape(*id).is_some_and(|s| shape_bounds(doc, page, s).inflate(0.02, 0.02).contains(p)))
+        .filter(|id| {
+            page.shape(*id).is_some_and(|s| {
+                let b = shape_bounds(doc, page, s);
+                if s.kind.is_one_d() {
+                    return b.inflate(0.08, 0.08).contains(p) && distance_to_path(&page_path(doc, page, s), p) < 0.06;
+                }
+                b.inflate(0.02, 0.02).contains(p)
+            })
+        })
         .collect();
     hits.reverse();
     hits

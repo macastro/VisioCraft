@@ -1,0 +1,13 @@
+[package]
+name = "visiocraft-pathops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft path operations: arrowheads, dash patterns, line jumps, polyline helpers"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-geom = { workspace = true }

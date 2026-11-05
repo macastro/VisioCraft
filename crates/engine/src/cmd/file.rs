@@ -32,6 +32,35 @@ pub struct SaveParams {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct ExportParams {
+    /// Output path; the extension picks the format (`svg`, `pdf`, `png`, `vsdx`, `mmd`…).
+    pub path: String,
+    /// PNG resolution (default 150).
+    #[serde(default)]
+    pub dpi: Option<f64>,
+    /// Which page (default the current one; PDF: every foreground page).
+    #[serde(default)]
+    pub page: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrintParams {
+    /// Where to write the print-ready PDF.
+    pub path: String,
+    /// `letter`, `a4`, `a3`, `legal`, `tabloid`.
+    #[serde(default)]
+    pub paper: Option<String>,
+    /// Overlap between tiles (inches).
+    #[serde(default)]
+    pub overlap: Option<f64>,
+    /// Only the current page.
+    #[serde(default)]
+    pub current: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LoadParams {
     /// File content (text formats) or base64 (binary formats such as VSDX).
     pub data: String,
@@ -126,6 +155,34 @@ pub fn register(r: &mut Registry) {
         }
         Ok(json!({"path": path, "bytes": bytes.len()}))
     });
+    r.add(
+        m("file.export", "Export", "Exportar", "File", "").ro().doc("Exports the drawing: SVG/PNG (a page), PDF (all pages) or another format."),
+        |s, p: ExportParams| {
+            let page = p.page.unwrap_or(s.page);
+            let bytes = if p.path.to_ascii_lowercase().ends_with(".png") {
+                let pg = s.doc.page(page).ok_or_else(|| CmdError::Failed(format!("no page {page}")))?;
+                visiocraft_export::png(&s.doc, pg, p.dpi.unwrap_or(150.0)).ok_or_else(|| CmdError::Failed("could not render".into()))?
+            } else {
+                crate::cmd::io::write_any(&p.path, &s.doc, page)?
+            };
+            write_file(&p.path, &bytes)?;
+            Ok(json!({"path": p.path, "bytes": bytes.len()}))
+        },
+    );
+    r.add(
+        m("file.print", "Print", "Imprimir", "File", "")
+            .key("Ctrl+P")
+            .ro()
+            .doc("Writes a print-ready PDF, tiling large drawings over sheets of the paper size."),
+        |s, p: PrintParams| {
+            let paper = visiocraft_export::paper(p.paper.as_deref().unwrap_or("letter"));
+            let pages: Vec<&visiocraft_doc::Page> = s.doc.pages.iter().filter(|x| !x.background && (!p.current || x.id == s.page)).collect();
+            let overlap = p.overlap.filter(|o| o.is_finite()).unwrap_or(0.25).clamp(0.0, 2.0);
+            let bytes = visiocraft_export::pdf(&s.doc, &pages, Some(paper), overlap);
+            write_file(&p.path, &bytes)?;
+            Ok(json!({"path": p.path, "bytes": bytes.len()}))
+        },
+    );
     r.add(
         m("file.serialize", "Serialize", "Serializar", "", "").ro().doc("Returns the drawing in a format: text, or base64 for binary formats."),
         |s, p: SerializeParams| {

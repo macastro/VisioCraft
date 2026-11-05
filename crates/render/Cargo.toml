@@ -1,0 +1,20 @@
+[package]
+name = "visiocraft-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft rendering: one scene (display list) for canvas, export and web; CPU rasterizer with culling and levels of detail"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-geom = { workspace = true }
+visiocraft-color = { workspace = true }
+visiocraft-doc = { workspace = true }
+visiocraft-text = { workspace = true }
+visiocraft-pathops = { workspace = true }
+tiny-skia = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"

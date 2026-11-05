@@ -146,6 +146,20 @@ fn real_main() -> Result<(), String> {
             let mut s = open(i)?;
             save(&mut s, o)
         }
+        "render" | "export" => {
+            let (Some(i), Some(o)) = (pos.first(), pos.get(1)) else {
+                return Err("usage: render <in> <out.png|svg|pdf> [--dpi N] [--page ID]".into());
+            };
+            let mut s = open(i)?;
+            let mut p = json!({"path": o});
+            if let Some(d) = arg_value(&args, "--dpi").and_then(|d| d.parse::<f64>().ok()) {
+                p["dpi"] = json!(d);
+            }
+            if let Some(pg) = arg_value(&args, "--page").and_then(|d| d.parse::<u32>().ok()) {
+                p["page"] = json!(pg);
+            }
+            s.run("file.export", &p).map(|_| ()).map_err(|e| e.to_string())
+        }
         "layout" => {
             let i = pos.first().ok_or("usage: layout <in> --out <out>")?;
             let mut s = open(i)?;

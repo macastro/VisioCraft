@@ -9,7 +9,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F0 — Arranque | ✅ workspace, reglas, `xtask` (ci, layers, assets, wasm, parity, bench, vsdx-corpus, visual-diff, ai-eval), docs, decisiones |
 | F1 — Cimientos | ✅ `geom`/`color` (FigCraft), `units`, `doc`, `text`, `cells` (incremental == completo) |
 | F2 — Motor y automatización | ✅ `engine` (Session, 88 comandos tipados con JSON Schema, deshacer por operaciones inversas, guardia, barrido hostil), `collab` (operaciones, servidor/cliente con convergencia probada), `graph` (derivado + validación), `autolayout`, `.vcraft`, CLI, MCP |
-| F3 — UI de diagramas | ⏳ |
+| F3 — UI de diagramas | ✅ `ui-egui` con la cinta de WordCraft (11 pestañas), panel de formas con miniaturas, lienzo por teselas, herramientas, paneles, backstage, canal de control, capturas sin ventana; `render`, `export` (SVG/PDF con mosaico/PNG), `pathops`; apps de escritorio y web (WASM) |
 | F4 — Inteligencia de diagramas | ⏳ |
 | F5 — Interoperabilidad | ⏳ |
 | F6 — Pizarra | ⏳ |
@@ -34,3 +34,15 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   con obstáculos; CLI (`convert`, `run`, `layout`, `commands`, `parity`, `mcp`, `bench`,
   `graph-bench`) y servidor MCP. Banco: 100k notas recalculan en 51 ms (271 MB), un cambio en
   < 0,1 ms, 1000 conectores en ~450 ms, banco de grafos sin cruces ni solapes.
+- **F3** — interfaz egui: la **cinta de WordCraft** portada (franja de pestañas, grupos con título,
+  botones grandes/pequeños/divididos/de menú, tokens de color e iconos dibujados en código) con
+  pestañas de diagramas (Inicio, Insertar, Dibujar, Diseño, Datos, Proceso, Revisar, Vista,
+  Programador, Pizarra); panel de formas con búsqueda y miniaturas renderizadas por el motor;
+  lienzo con teselas retenidas, puntero/conector/texto/lápiz/nota/marco, mover con ajuste y guías,
+  redimensionar, girar, controladores paramétricos, pegado de extremos, selección por recuadro,
+  edición de texto en sitio, soltar desde el panel; paneles (tamaño y posición, datos de forma, hoja
+  de formas, capas, comentarios, problemas, código, datos, comandos); pestañas de páginas, barra
+  de estado y backstage (plantillas, abrir, guardar, exportar, imprimir); i18n es/en; canal de
+  control TCP con clave; capturas de la UI completa sin ventana (rasterizador de software).
+  Criterio de salida: prueba que dibuja 50 formas con texto y 20 conexiones solo con eventos de
+  ratón y teclado; con 100k notas, desplazamiento a 0,7 ms por cuadro (sin contar la GPU).

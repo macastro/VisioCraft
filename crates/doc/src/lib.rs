@@ -16,7 +16,7 @@ use imbl::OrdMap;
 use serde::{Deserialize, Serialize};
 
 pub use cell::{Cell, CellValue, names};
-pub use geometry::{connection_points, control_points, hit_test, local_path, page_path, shape_bounds, transform};
+pub use geometry::{connection_points, control_points, distance_to_path, hit_test, local_path, local_sections, page_path, shape_bounds, transform};
 pub use page::{Layer, Page};
 pub use shape::{Board, ContainerKind, DataLink, GeomSection, Glue, RowKind, Shape, ShapeId, ShapeKind, geom_cell};
 pub use visiocraft_color::Color;
@@ -78,7 +78,7 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Theme {
-            name: "Office-free Blue".into(),
+            name: "Azul".into(),
             fill: "#DCE8F7".into(),
             line: "#2F5D8A".into(),
             text: "#1B1F24".into(),

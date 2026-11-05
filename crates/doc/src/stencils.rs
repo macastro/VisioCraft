@@ -313,6 +313,15 @@ fn basic() -> Vec<Master> {
     ]
 }
 
+/// A vertical header band on the left (lanes, pools): the text runs up the band.
+fn header_band(b: B, band: &str) -> B {
+    b.cell("TxtPinX", &format!("={band}*0.5"))
+        .cell("TxtPinY", "=Height*0.5")
+        .cell("TxtWidth", "=Height")
+        .cell("TxtHeight", band)
+        .cell(names::TXT_ANGLE, "1.5707963267948966")
+}
+
 fn containers() -> Vec<Master> {
     let s = "containers";
     vec![
@@ -323,12 +332,11 @@ fn containers() -> Vec<Master> {
             .cell(names::VERTICAL_ALIGN, "0")
             .text("Contenedor")
             .done(),
-        master("container.swimlane", s, "Swimlane", "Carril", "lane", 6.0, 1.5)
+        header_band(master("container.swimlane", s, "Swimlane", "Carril", "lane", 6.0, 1.5), "0.35")
             .container(ContainerKind::Swimlane)
             .rect()
             .geom(&[(MoveTo, &["=0.35", "0"]), (LineTo, &["=0.35", "=Height"])], true)
             .cell(names::FILL_FOREGND, "#F7F9FC")
-            .cell(names::PARA_HORZ_ALIGN, "0")
             .text("Carril")
             .done(),
         master("container.list", s, "List", "Lista", "list", 2.0, 3.0)
@@ -337,7 +345,7 @@ fn containers() -> Vec<Master> {
             .cell(names::VERTICAL_ALIGN, "0")
             .text("Lista")
             .done(),
-        master("bpmn.pool", "bpmn", "Pool", "Grupo (pool)", "pool", 7.0, 2.5)
+        header_band(master("bpmn.pool", "bpmn", "Pool", "Grupo (pool)", "pool", 7.0, 2.5), "0.4")
             .container(ContainerKind::Pool)
             .rect()
             .geom(&[(MoveTo, &["=0.4", "0"]), (LineTo, &["=0.4", "=Height"])], true)

@@ -19,6 +19,8 @@ visiocraft-graph = { workspace = true }
 visiocraft-autolayout = { workspace = true }
 visiocraft-collab = { workspace = true }
 visiocraft-formats = { workspace = true }
+visiocraft-render = { workspace = true }
+visiocraft-export = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }

@@ -36,7 +36,24 @@ fn reference(doc: &Document, page: &Page, glue: Option<Glue>, free: Point) -> Po
     }
 }
 
-fn end_port(doc: &Document, page: &Page, glue: Option<Glue>, free: Point, toward: Point) -> Port {
+/// Points where other connectors already attach to `shape`, and whether they leave from there.
+fn used_ports(doc: &Document, page: &Page, shape: ShapeId, except: ShapeId) -> Vec<(Point, bool)> {
+    let mut out = Vec::new();
+    for (id, c) in page.shapes.iter() {
+        if *id == except || !c.kind.is_one_d() {
+            continue;
+        }
+        if c.begin_glue.is_some_and(|g| g.shape == shape) {
+            out.push((Point::new(doc.num(c, names::BEGIN_X), doc.num(c, names::BEGIN_Y)), true));
+        }
+        if c.end_glue.is_some_and(|g| g.shape == shape) {
+            out.push((Point::new(doc.num(c, names::END_X), doc.num(c, names::END_Y)), false));
+        }
+    }
+    out
+}
+
+fn end_port(doc: &Document, page: &Page, glue: Option<Glue>, free: Point, toward: Point, me: ShapeId) -> Port {
     let Some(g) = glue.filter(|g| page.shape(g.shape).is_some()) else { return Port { point: free, side: Side::Any } };
     let cands = candidates(doc, page, g.shape);
     if let (Some(i), Some(s)) = (g.point, page.shape(g.shape))
@@ -55,15 +72,74 @@ fn end_port(doc: &Document, page: &Page, glue: Option<Glue>, free: Point, toward
         Side::Left => -d.x > d.y.abs() * 0.5,
         Side::Any => true,
     };
+    let used = used_ports(doc, page, g.shape, me);
+    let busy = |p: Point| if used.iter().any(|(u, _)| (*u - p).hypot() < 1e-6) { 1.5 } else { 0.0 };
     cands
         .iter()
         .min_by(|a, b| {
-            let pa = (a.0 - toward).hypot() + if facing(a.1) { 0.0 } else { 100.0 };
-            let pb = (b.0 - toward).hypot() + if facing(b.1) { 0.0 } else { 100.0 };
+            let pa = (a.0 - toward).hypot() + if facing(a.1) { 0.0 } else { 100.0 } + busy(a.0);
+            let pb = (b.0 - toward).hypot() + if facing(b.1) { 0.0 } else { 100.0 } + busy(b.0);
             pa.partial_cmp(&pb).unwrap_or(std::cmp::Ordering::Equal)
         })
         .map(|(p, s)| Port { point: *p, side: *s })
         .unwrap_or(Port { point: c, side: Side::Any })
+}
+
+/// Both ends dynamically glued: the pair of ports with the shortest, straightest route — facing,
+/// opposite sides first (so a tree connects bottom → top), spread over free ports.
+fn pair(doc: &Document, page: &Page, a: Option<Glue>, b: Option<Glue>, me: ShapeId) -> Option<(Port, Port)> {
+    let (a, b) = (a?, b?);
+    if a.point.is_some() || b.point.is_some() || a.shape == b.shape {
+        return None;
+    }
+    let ca = candidates(doc, page, a.shape);
+    let cb = candidates(doc, page, b.shape);
+    let ua = used_ports(doc, page, a.shape, me);
+    let ub = used_ports(doc, page, b.shape, me);
+    // Fan-out from one port (a tree) is normal; leaving where another arrives is not.
+    let busy = |u: &[(Point, bool)], p: Point, leaving: bool| {
+        u.iter()
+            .filter(|(q, _)| (*q - p).hypot() < 1e-6)
+            .map(|(_, l)| if *l == leaving { if leaving { 0.0 } else { 0.3 } } else { 1.2 })
+            .fold(0.0, f64::max)
+    };
+    let normal = |s: Side| match s {
+        Side::Top => (0.0, 1.0),
+        Side::Right => (1.0, 0.0),
+        Side::Bottom => (0.0, -1.0),
+        Side::Left => (-1.0, 0.0),
+        Side::Any => (0.0, 0.0),
+    };
+    // Flow direction (top to bottom, then left to right): when one shape is clearly below the
+    // other, vertical sides are preferred; side by side, horizontal ones.
+    let (ra, rb) = (page.shape(a.shape).map(|s| shape_bounds(doc, page, s))?, page.shape(b.shape).map(|s| shape_bounds(doc, page, s))?);
+    let vgap = (ra.y0 - rb.y1).max(rb.y0 - ra.y1);
+    let hgap = (ra.x0 - rb.x1).max(rb.x0 - ra.x1);
+    let prefer_vertical = vgap > 0.1 && vgap >= hgap * 0.5;
+    let mut best: Option<(f64, Port, Port)> = None;
+    for (pa, sa) in &ca {
+        for (pb, sb) in &cb {
+            let d = *pb - *pa;
+            let (na, nb) = (normal(*sa), normal(*sb));
+            let faces_a = na.0 * d.x + na.1 * d.y > 1e-9;
+            let faces_b = -(nb.0 * d.x + nb.1 * d.y) > 1e-9;
+            let opposite = (na.0 + nb.0).abs() < 1e-9 && (na.1 + nb.1).abs() < 1e-9;
+            let aligned = if opposite { if na.0 != 0.0 { d.y.abs() } else { d.x.abs() } } else { 0.0 };
+            let mut score = d.x.abs() + d.y.abs();
+            score += if faces_a { 0.0 } else { 3.0 } + if faces_b { 0.0 } else { 3.0 };
+            score += if opposite { aligned.min(0.6) * 0.5 } else { 1.2 };
+            score += busy(&ua, *pa, true) + busy(&ub, *pb, false);
+            let vertical_pair = matches!(sa, Side::Top | Side::Bottom) && matches!(sb, Side::Top | Side::Bottom);
+            let horizontal_pair = matches!(sa, Side::Left | Side::Right) && matches!(sb, Side::Left | Side::Right);
+            if (prefer_vertical && horizontal_pair) || (!prefer_vertical && hgap > 0.1 && vertical_pair) {
+                score += 1.5;
+            }
+            if best.as_ref().is_none_or(|(s, _, _)| score < *s - 1e-9) {
+                best = Some((score, Port { point: *pa, side: *sa }, Port { point: *pb, side: *sb }));
+            }
+        }
+    }
+    best.map(|(_, x, y)| (x, y))
 }
 
 /// Obstacles: the bounds of top-level 2-D shapes (not containers, frames or text).
@@ -93,8 +169,10 @@ pub fn reroute(doc: &Document, page_id: u32, id: ShapeId) -> Vec<Op> {
     let free_b = Point::new(n(names::END_X), n(names::END_Y));
     let ref_a = reference(doc, page, c.begin_glue, free_a);
     let ref_b = reference(doc, page, c.end_glue, free_b);
-    let a = end_port(doc, page, c.begin_glue, free_a, ref_b);
-    let b = end_port(doc, page, c.end_glue, free_b, ref_a);
+    let (a, b) = match pair(doc, page, c.begin_glue, c.end_glue, id) {
+        Some(p) => p,
+        None => (end_port(doc, page, c.begin_glue, free_a, ref_b, id), end_port(doc, page, c.end_glue, free_b, ref_a, id)),
+    };
     let style = RouteStyle::from_cell(doc.num(c, names::ROUTE_STYLE));
     let obs = if style == RouteStyle::Orthogonal { obstacles(doc, page) } else { vec![] };
     let pts = route(a, b, &obs, style);

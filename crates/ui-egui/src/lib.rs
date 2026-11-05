@@ -1,0 +1,294 @@
+//! VisioCraft's egui front end (L6): a thin, swappable UI over the engine.
+//!
+//! Layout: WordCraft's ribbon (tab strip + groups) on top, the shapes panel on the left, the
+//! canvas in the middle, task panes on the right (shape data, shape sheet, layers, comments,
+//! issues, diagram code, assistant), page tabs and the status bar at the bottom. Everything the
+//! UI does goes through commands (`Session::run`) or `ui.*` commands handled here, so the control
+//! channel can drive it and screenshots can be taken headlessly (`headless::screenshot`).
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+
+pub mod backstage;
+pub mod canvas;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod control;
+pub mod headless;
+pub mod i18n;
+pub mod icons;
+mod icons_diagram;
+pub mod panes;
+mod panes_more;
+pub mod ribbon;
+pub mod theme;
+pub mod widgets;
+
+use serde_json::{Value, json};
+use visiocraft_engine::Session;
+use visiocraft_engine::doc::ShapeId;
+
+pub use canvas::{Canvas, Tool};
+
+/// Right-hand task panes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pane {
+    Shape,
+    Sheet,
+    Layers,
+    Comments,
+    Issues,
+    Code,
+    Data,
+    Assistant,
+    Commands,
+}
+
+impl Pane {
+    pub fn parse(s: &str) -> Option<Pane> {
+        Some(match s {
+            "shape" | "data-shape" => Pane::Shape,
+            "sheet" => Pane::Sheet,
+            "layers" => Pane::Layers,
+            "comments" => Pane::Comments,
+            "issues" => Pane::Issues,
+            "code" => Pane::Code,
+            "data" => Pane::Data,
+            "assistant" => Pane::Assistant,
+            "commands" => Pane::Commands,
+            _ => return None,
+        })
+    }
+}
+
+/// Backstage (File tab) pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BackstagePage {
+    #[default]
+    New,
+    Open,
+    Save,
+    Export,
+    Print,
+}
+
+/// Interface state (not in the document).
+pub struct UiState {
+    pub tab: String,
+    pub backstage: bool,
+    pub backstage_page: BackstagePage,
+    pub ribbon_collapsed: bool,
+    pub dark: bool,
+    pub shapes_panel: bool,
+    pub pane: Option<Pane>,
+    pub stencil_search: String,
+    pub open_stencils: Vec<String>,
+    pub status: String,
+    pub sticky_color: String,
+    pub find: Option<String>,
+    pub code_lang: String,
+    pub code_text: String,
+    pub comment_draft: String,
+    pub data_text: String,
+    pub path_input: String,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        UiState {
+            tab: "Home".into(),
+            backstage: false,
+            backstage_page: BackstagePage::New,
+            ribbon_collapsed: false,
+            dark: false,
+            shapes_panel: true,
+            pane: None,
+            stencil_search: String::new(),
+            open_stencils: vec!["flowchart".into(), "basic".into()],
+            status: String::new(),
+            sticky_color: "#FFE98A".into(),
+            find: None,
+            code_lang: "mermaid".into(),
+            code_text: String::new(),
+            comment_draft: String::new(),
+            data_text: String::new(),
+            path_input: String::new(),
+        }
+    }
+}
+
+/// The application.
+pub struct VisioApp {
+    pub session: Session,
+    pub ui: UiState,
+    pub canvas: Canvas,
+    pub panes: panes::PaneState,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub control: Option<control::Server>,
+    fonts_set: bool,
+}
+
+impl Default for VisioApp {
+    fn default() -> Self {
+        VisioApp::new(Session::new())
+    }
+}
+
+impl VisioApp {
+    pub fn new(session: Session) -> Self {
+        VisioApp {
+            session,
+            ui: UiState::default(),
+            canvas: Canvas::default(),
+            panes: panes::PaneState::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            control: None,
+            fonts_set: false,
+        }
+    }
+
+    /// Runs a command (engine or `ui.*`); errors go to the status bar and are returned.
+    pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        let r = if id.starts_with("ui.") { self.run_ui(id, &params) } else { self.session.run(id, &params).map_err(|e| e.to_string()) };
+        match &r {
+            Ok(_) => {
+                if !id.starts_with("ui.") && !id.starts_with("select.") && !id.starts_with("view.") {
+                    self.ui.status = String::new();
+                }
+            }
+            Err(e) => self.ui.status = e.clone(),
+        }
+        r
+    }
+
+    fn run_ui(&mut self, id: &str, p: &Value) -> Result<Value, String> {
+        let s = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        match id {
+            "ui.tab" => {
+                let tab = s("tab");
+                if tab == "File" {
+                    self.ui.backstage = true;
+                } else if ribbon::TABS.contains(&tab.as_str()) {
+                    self.ui.backstage = false;
+                    self.ui.tab = tab;
+                } else {
+                    return Err(format!("no tab {tab}"));
+                }
+            }
+            "ui.backstage" => self.ui.backstage = p.get("value").and_then(Value::as_bool).unwrap_or(!self.ui.backstage),
+            "ui.tool" => {
+                self.canvas.tool = Tool::parse(&s("tool")).ok_or_else(|| format!("no tool {}", s("tool")))?;
+            }
+            "ui.pane" => {
+                let pane = Pane::parse(&s("pane")).ok_or_else(|| format!("no pane {}", s("pane")))?;
+                self.ui.pane = if self.ui.pane == Some(pane) { None } else { Some(pane) };
+            }
+            "ui.shapesPanel" => self.ui.shapes_panel = !self.ui.shapes_panel,
+            "ui.dark" => self.ui.dark = p.get("value").and_then(Value::as_bool).unwrap_or(!self.ui.dark),
+            "ui.language" => {
+                i18n::set_language(&s("language"));
+                let _ = self.session.run("view.language", &json!({"language": s("language")}));
+            }
+            "ui.zoom" => {
+                if let Some(to) = p.get("to").and_then(Value::as_f64) {
+                    self.canvas.zoom_to(to * canvas::PX_PER_IN);
+                } else if let Some(by) = p.get("by").and_then(Value::as_f64) {
+                    self.canvas.zoom_by(by);
+                }
+            }
+            "ui.zoomFit" => self.canvas.fit_next = true,
+            "ui.find" => self.ui.find = Some(String::new()),
+            "ui.fontStep" => {
+                let by = p.get("by").and_then(Value::as_f64).unwrap_or(1.0);
+                let ids = self.session.selection.clone();
+                for i in ids {
+                    let cur = self.session.num(i, "Char.Size") * 72.0;
+                    let _ = self.session.run("format.font", &json!({"ids": [i.0], "size": (cur + by).max(4.0)}));
+                }
+            }
+            "ui.fontToggle" => {
+                let what = s("what");
+                let bit = match what.as_str() {
+                    "bold" => 1,
+                    "italic" => 2,
+                    _ => 4,
+                };
+                let on = self.session.selection.first().map(|i| (self.session.num(*i, "Char.Style") as u32) & bit != 0).unwrap_or(false);
+                return self.session.run("format.font", &json!({ what: !on })).map_err(|e| e.to_string());
+            }
+            "ui.editText" => canvas::edit_selected(self),
+            "ui.comment" => {
+                self.ui.pane = Some(Pane::Comments);
+            }
+            "ui.link" | "ui.insertPicture" | "ui.importData" | "ui.orgFromCsv" | "ui.erFromSql" | "ui.dataToFlowchart" | "ui.tag" => {
+                self.ui.pane = Some(Pane::Data);
+                self.panes.data_mode = id.trim_start_matches("ui.").to_string();
+            }
+            "ui.state" => {
+                return Ok(json!({
+                    "tab": self.ui.tab, "backstage": self.ui.backstage, "pane": self.ui.pane.map(|p| format!("{p:?}")),
+                    "tool": format!("{:?}", self.canvas.tool), "zoom": self.canvas.scale / canvas::PX_PER_IN, "status": self.ui.status,
+                    "selection": self.session.selection.iter().map(|i| i.0).collect::<Vec<_>>(), "language": i18n::language(),
+                }));
+            }
+            _ => return Err(format!("unknown command `{id}`")),
+        }
+        Ok(json!({"ok": true}))
+    }
+
+    /// Drops textures tied to an egui context (before/after a headless screenshot).
+    pub fn reset_texture_caches(&mut self) {
+        self.canvas.reset_textures();
+        self.panes.reset_textures();
+    }
+
+    /// The canvas area on screen (last frame).
+    pub fn canvas_rect(&self) -> egui::Rect {
+        self.canvas.rect()
+    }
+
+    pub fn selected(&self) -> Option<ShapeId> {
+        self.session.selection.first().copied()
+    }
+
+    fn setup(&mut self, ctx: &egui::Context) {
+        if self.fonts_set {
+            return;
+        }
+        self.fonts_set = true;
+        ctx.global_style_mut(|s| {
+            s.spacing.button_padding = egui::vec2(6.0, 3.0);
+        });
+    }
+
+    /// One frame of the whole interface.
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        self.setup(&ctx);
+        ctx.set_visuals(if self.ui.dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+        #[cfg(not(target_arch = "wasm32"))]
+        control::poll(self, &ctx);
+        ribbon::show(self, ui);
+        if self.ui.backstage {
+            backstage::show(self, ui);
+            return;
+        }
+        panes::status_bar(self, ui);
+        panes::page_tabs(self, ui);
+        if self.ui.shapes_panel {
+            panes::shapes_panel(self, ui);
+        }
+        if self.ui.pane.is_some() {
+            panes::right_pane(self, ui);
+        }
+        let t = theme::Tokens::get(&ctx);
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.canvas)).show(ui, |ui| canvas::show(self, ui));
+        panes::find_bar(self, &ctx);
+    }
+}
+
+impl eframe::App for VisioApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+#[cfg(test)]
+mod tests;
