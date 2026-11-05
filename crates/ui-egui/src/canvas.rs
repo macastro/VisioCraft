@@ -338,6 +338,36 @@ fn hit_test_one(doc: &visiocraft_engine::doc::Document, page: &visiocraft_engine
     visiocraft_engine::doc::distance_to_path(&visiocraft_engine::doc::page_path(doc, page, s), p) < 0.06
 }
 
+/// The auto-connect arrows around the hovered shape (pointer tool): (shape, [(page point, dir)]).
+fn auto_arrows(app: &VisioApp) -> Option<(ShapeId, Vec<(Point, &'static str)>)> {
+    if app.canvas.tool != Tool::Pointer || !matches!(app.canvas.drag, Drag::None) || app.canvas.editing.is_some() {
+        return None;
+    }
+    let p = app.canvas.cursor?;
+    let page = app.session.page()?;
+    // The hovered shape, or the one whose arrow ring the pointer is in.
+    let gap = 16.0 / app.canvas.scale;
+    let id = page.paint_order().into_iter().rev().take(5000).find(|id| {
+        page.shape(*id).is_some_and(|s| {
+            !s.kind.is_one_d()
+                && s.parent.is_none()
+                && matches!(s.kind, ShapeKind::Shape)
+                && shape_bounds(&app.session.doc, page, s).inflate(gap * 1.6, gap * 1.6).contains(p)
+        })
+    })?;
+    let r = shape_bounds(&app.session.doc, page, page.shape(id)?);
+    let c = r.center();
+    Some((
+        id,
+        vec![
+            (Point::new(c.x, r.y1 + gap), "up"),
+            (Point::new(r.x1 + gap, c.y), "right"),
+            (Point::new(c.x, r.y0 - gap), "down"),
+            (Point::new(r.x0 - gap, c.y), "left"),
+        ],
+    ))
+}
+
 const HANDLES: [(f64, f64); 8] = [(0.0, 1.0), (0.5, 1.0), (1.0, 1.0), (1.0, 0.5), (1.0, 0.0), (0.5, 0.0), (0.0, 0.0), (0.0, 0.5)];
 
 fn handle_points(r: PRect) -> Vec<Point> {
@@ -372,6 +402,19 @@ fn paint_overlays(app: &VisioApp, ui: &Ui, t: &Tokens) {
                 painter.line_segment([s + vec2(-3.0, -3.0), s + vec2(3.0, 3.0)], Stroke::new(1.5, t.glue));
                 painter.line_segment([s + vec2(-3.0, 3.0), s + vec2(3.0, -3.0)], Stroke::new(1.5, t.glue));
             }
+        }
+    }
+    // Auto-connect arrows.
+    if let Some((_, arrows)) = auto_arrows(app) {
+        for (pt, dir) in arrows {
+            let q = c.to_screen(pt);
+            let (a, b, d) = match dir {
+                "up" => (vec2(-5.0, 3.0), vec2(5.0, 3.0), vec2(0.0, -5.0)),
+                "down" => (vec2(-5.0, -3.0), vec2(5.0, -3.0), vec2(0.0, 5.0)),
+                "left" => (vec2(3.0, -5.0), vec2(3.0, 5.0), vec2(-5.0, 0.0)),
+                _ => (vec2(-3.0, -5.0), vec2(-3.0, 5.0), vec2(5.0, 0.0)),
+            };
+            painter.add(egui::Shape::convex_polygon(vec![q + a, q + d, q + b], t.selection.linear_multiply(0.75), Stroke::NONE));
         }
     }
     // Selection.
@@ -582,6 +625,13 @@ fn press(app: &mut VisioApp, p: Point, shift: bool) {
                 }
             }
         }
+    }
+    if app.canvas.tool == Tool::Pointer
+        && let Some((id, arrows)) = auto_arrows(app)
+        && let Some((_, dir)) = arrows.iter().find(|(pt, _)| (*pt - p).hypot() < 8.0 / app.canvas.scale)
+    {
+        let _ = app.run("connector.autoConnect", json!({"from": id.0, "direction": dir}));
+        return;
     }
     let Some(page) = app.session.page() else { return };
     let hit = hits(app, p).first().copied();

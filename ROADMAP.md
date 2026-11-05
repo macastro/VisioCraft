@@ -10,7 +10,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F1 — Cimientos | ✅ `geom`/`color` (FigCraft), `units`, `doc`, `text`, `cells` (incremental == completo) |
 | F2 — Motor y automatización | ✅ `engine` (Session, 88 comandos tipados con JSON Schema, deshacer por operaciones inversas, guardia, barrido hostil), `collab` (operaciones, servidor/cliente con convergencia probada), `graph` (derivado + validación), `autolayout`, `.vcraft`, CLI, MCP |
 | F3 — UI de diagramas | ✅ `ui-egui` con la cinta de WordCraft (11 pestañas), panel de formas con miniaturas, lienzo por teselas, herramientas, paneles, backstage, canal de control, capturas sin ventana; `render`, `export` (SVG/PDF con mosaico/PNG), `pathops`; apps de escritorio y web (WASM) |
-| F4 — Inteligencia de diagramas | ⏳ |
+| F4 — Inteligencia de diagramas | ✅ conexión automática (flechas al pasar el ratón), carriles, cambiar forma, subprocesos, diseño dinámico; diseño automático, contenedores, listas, saltos de línea, validación (de F2/F3) |
 | F5 — Interoperabilidad | ⏳ |
 | F6 — Pizarra | ⏳ |
 | F7 — Datos | ⏳ |
@@ -46,3 +46,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   control TCP con clave; capturas de la UI completa sin ventana (rasterizador de software).
   Criterio de salida: prueba que dibuja 50 formas con texto y 20 conexiones solo con eventos de
   ratón y teclado; con 100k notas, desplazamiento a 0,7 ms por cuadro (sin contar la GPU).
+- **F4** — `connector.autoConnect` (conecta con la forma vecina en esa dirección o crea una nueva) y
+  sus flechas en el lienzo; `lane.add` (multifuncional), `shape.change` (conserva texto, datos y
+  conexiones), `process.subprocess` (mueve la selección a una página nueva enlazada), diseño
+  dinámico. El banco de grafos (`graph-bench`) se mantiene sin cruces ni solapes evitables.

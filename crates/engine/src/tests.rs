@@ -163,4 +163,29 @@ fn parity_floor() {
     assert!(done >= PARITY_FLOOR, "parity fell to {done}/{total}");
 }
 
-pub const PARITY_FLOOR: usize = 86;
+pub const PARITY_FLOOR: usize = 92;
+
+#[test]
+fn auto_connect_lanes_change_and_subprocess() {
+    let mut s = Session::new();
+    let a = ids_of(&s.run("shape.add", &json!({"master": "flow.process", "x": 2, "y": 6, "text": "A"})).unwrap());
+    let r = s.run("connector.autoConnect", &json!({"from": a, "direction": "down"})).unwrap();
+    let b = r["to"].as_u64().unwrap();
+    assert!(s.num(ShapeId(b), "PinY") < 6.0);
+    // A shape already there is connected instead of creating one.
+    let c = ids_of(&s.run("shape.add", &json!({"master": "flow.process", "x": 5, "y": 6})).unwrap());
+    let r = s.run("connector.autoConnect", &json!({"from": a, "direction": "right"})).unwrap();
+    assert_eq!(r["to"].as_u64(), Some(c));
+    assert_eq!(s.graph().edges.len(), 2);
+    s.run("lane.add", &json!({"text": "Ventas"})).unwrap();
+    s.run("lane.add", &json!({})).unwrap();
+    assert_eq!(s.graph().containers.len(), 2);
+    s.run("shape.change", &json!({"ids": [c], "master": "flow.decision"})).unwrap();
+    assert_eq!(s.shape(ShapeId(c)).unwrap().master.as_deref(), Some("flow.decision"));
+    assert_eq!(s.graph().edges.len(), 2, "connections survive a shape change");
+    let pages = s.doc.pages.len();
+    let r = s.run("process.subprocess", &json!({"ids": [b], "name": "Detalle"})).unwrap();
+    assert_eq!(s.doc.pages.len(), pages + 1);
+    let sub = ShapeId(r["id"].as_u64().unwrap());
+    assert!(s.graph().edges.values().any(|e| e.to == sub), "the connector now ends at the subprocess");
+}

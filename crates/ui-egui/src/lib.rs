@@ -147,6 +147,13 @@ impl VisioApp {
     /// Runs a command (engine or `ui.*`); errors go to the status bar and are returned.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
         let r = if id.starts_with("ui.") { self.run_ui(id, &params) } else { self.session.run(id, &params).map_err(|e| e.to_string()) };
+        // Dynamic layout: structural edits re-lay the page out (Visio's "dynamic grid" + re-layout).
+        if r.is_ok()
+            && self.session.view.dynamic_layout
+            && matches!(id, "shape.add" | "connector.add" | "connector.autoConnect" | "shape.delete" | "code.import")
+        {
+            let _ = self.session.run("layout.apply", &json!({}));
+        }
         match &r {
             Ok(_) => {
                 if !id.starts_with("ui.") && !id.starts_with("select.") && !id.starts_with("view.") {

@@ -17,6 +17,7 @@ pub mod layout;
 pub mod page;
 pub mod query;
 pub mod shape;
+pub mod smart;
 pub mod view;
 
 /// Commands the assistant may never run (file, print, plugins, preferences, undo, live sessions).
@@ -78,5 +79,6 @@ pub fn registry() -> Registry {
     layout::register(&mut r);
     query::register(&mut r);
     view::register(&mut r);
+    smart::register(&mut r);
     r
 }

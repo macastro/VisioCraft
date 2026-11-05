@@ -1,16 +1,16 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**86 / 159** funciones (54 %).
+**98 / 159** funciones (62 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
 | File | New from template | visio | `file.new` | ✅ |
 | File | Open | visio | `file.open` | ✅ |
 | File | Save | visio | `file.save` | ✅ |
-| File | Save As / Export SVG | visio | `file.export` | ⬜ |
-| File | Export PDF | visio | `file.export` | ⬜ |
-| File | Export PNG | visio | `file.export` | ⬜ |
-| File | Print with tiling | visio | `file.print` | ⬜ |
+| File | Save As / Export SVG | visio | `file.export` | ✅ |
+| File | Export PDF | visio | `file.export` | ✅ |
+| File | Export PNG | visio | `file.export` | ✅ |
+| File | Print with tiling | visio | `file.print` | ✅ |
 | File | Open VSDX | visio | `file.open` | ✅ |
 | File | Save VSDX | visio | `file.save` | ✅ |
 | File | Templates | visio | `file.templates` | ✅ |
@@ -39,7 +39,7 @@
 | Home | Replace | visio | `edit.replace` | ✅ |
 | Home | Select by type | visio | `select.by` | ✅ |
 | Home | Layers | visio | `layer.add` | ✅ |
-| Home | Change shape | visio | `shape.change` | ⬜ |
+| Home | Change shape | visio | `shape.change` | ✅ |
 | Insert | New page | visio | `page.add` | ✅ |
 | Insert | Background page | visio | `page.add` | ✅ |
 | Insert | Picture | visio | `insert.image` | ⬜ |
@@ -50,7 +50,7 @@
 | Insert | Text box | visio | `insert.text` | ⬜ |
 | Insert | Screen tip / comment | visio | `comment.add` | ⬜ |
 | Insert | Chart (data graphic) | visio | `data.addRule` | ⬜ |
-| Insert | Diagram parts: Swimlane | visio | `lane.add` | ⬜ |
+| Insert | Diagram parts: Swimlane | visio | `lane.add` | ✅ |
 | Insert | Diagram parts: List | visio | `container.add` | ✅ |
 | Draw | Pen | visio | `tool.pen` | ⬜ |
 | Draw | Highlighter | visio | `tool.highlighter` | ⬜ |
@@ -77,7 +77,7 @@
 | Data | Data Visualizer (table to flowchart) | visio | `data.toFlowchart` | ⬜ |
 | Data | Reverse-engineer database (SQL to ER) | visio | `er.fromSql` | ⬜ |
 | Process | Check diagram | visio | `diagram.validate` | ✅ |
-| Process | Subprocess | visio | `process.subprocess` | ⬜ |
+| Process | Subprocess | visio | `process.subprocess` | ✅ |
 | Process | Import/export diagram code | lucid | `code.import`, `code.export` | ⬜ |
 | Review | Comments | visio | `comment.add` | ⬜ |
 | Review | Reply to comment | visio | `comment.reply` | ⬜ |
@@ -115,11 +115,11 @@
 | Shapes | Duplicate | visio | `shape.duplicate` | ✅ |
 | Connectors | Dynamic glue | visio | `connector.add` | ✅ |
 | Connectors | Static glue to point | visio | `connector.glue` | ✅ |
-| Connectors | Auto-connect | visio | `connector.autoConnect` | ⬜ |
+| Connectors | Auto-connect | visio | `connector.autoConnect` | ✅ |
 | Connectors | Arrowheads | visio | `connector.arrows` | ✅ |
 | Containers | Add to container | visio | `container.addMembers` | ✅ |
 | Containers | Fit to contents | visio | `container.fit` | ✅ |
-| Containers | Cross-functional lanes | visio | `lane.add` | ⬜ |
+| Containers | Cross-functional lanes | visio | `lane.add` | ✅ |
 | Pages | Rename page | visio | `page.rename` | ✅ |
 | Pages | Delete page | visio | `page.delete` | ✅ |
 | Pages | Duplicate page | visio | `page.duplicate` | ✅ |
@@ -160,6 +160,6 @@
 | AI | Assistant (BYOK) | lucid | `ai.run` | ⬜ |
 | AI | Proposal preview | lucid | `ai.propose`, `ai.apply`, `ai.discard` | ⬜ |
 | AI | Graph tools | lucid | `diagram.summary`, `graph.view`, `query.shapes` | ✅ |
-| Print | Tiled printing | visio | `file.print` | ⬜ |
-| Export | DXF export | visio | `file.export` | ⬜ |
-| Export | draw.io export | lucid | `file.export` | ⬜ |
+| Print | Tiled printing | visio | `file.print` | ✅ |
+| Export | DXF export | visio | `file.export` | ✅ |
+| Export | draw.io export | lucid | `file.export` | ✅ |
