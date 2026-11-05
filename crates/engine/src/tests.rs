@@ -163,7 +163,7 @@ fn parity_floor() {
     assert!(done >= PARITY_FLOOR, "parity fell to {done}/{total}");
 }
 
-pub const PARITY_FLOOR: usize = 141;
+pub const PARITY_FLOOR: usize = 169;
 
 #[test]
 fn auto_connect_lanes_change_and_subprocess() {

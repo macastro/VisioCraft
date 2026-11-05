@@ -225,6 +225,9 @@ pub struct Meta {
     /// The diagram type (`flowchart`, `bpmn`, `uml.class`, `er`, `org`, `mindmap`, `whiteboard`…).
     #[serde(default)]
     pub diagram_type: String,
+    /// Words the spelling check accepts in this document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dictionary: Vec<String>,
 }
 
 /// The document.

@@ -16,7 +16,7 @@ Estado: 2026-11-05 · verificación: `cargo xtask vsdx-corpus`, pruebas de `form
 | Mermaid | ✅ | ✅ | flowchart (formas, subgrafos, etiquetas), sequence, class, ER, state, mindmap — ida y vuelta |
 | PlantUML (subconjunto) | ✅ | ✅ | class, sequence, use case, state, componentes; implementación propia (PlantUML es GPL) |
 | DOT (Graphviz) | ✅ | ✅ | Nodos con forma y etiqueta, cadenas `a -> b -> c`, `rankdir`, `subgraph cluster_*` |
-| DXF | — | F10 | |
+| DXF | — | ✅ R12 ASCII (AC1009) | Polilíneas y TEXT por capa (`VC_SHAPES`, `VC_CONNECTORS`, `VC_TEXT` o la capa de VisioCraft); con escala de dibujo, coordenadas reales en su unidad (`$INSUNITS`). Solo exportación. |
 
 ## Corpus VSDX sintético (D-3)
 Diez escenarios construidos por VisioCraft (flujograma, BPMN, multifuncional, organigrama, grupos
@@ -29,6 +29,13 @@ versiona ningún archivo producido por Visio.
 `vsdx_preserves_the_unknown` inyecta una parte desconocida, una sección `Actions` y una fórmula
 `SETATREF(...)`; tras abrir y guardar, la parte vuelve idéntica, la sección intacta y la fórmula con
 su valor; la forma queda marcada (`shape.materialize` la convierte en forma de VisioCraft).
+
+## Acciones (F10)
+La sección `Actions` se modela: `Menu`, `Checked`, `Disabled` y `Action`. Una acción que cambia
+una celda se escribe como `SETF(GetRef(celda),"…")`, que Visio ejecuta igual; al leer, ese patrón
+vuelve a ser una acción editable. Las acciones que ejecutan un comando de VisioCraft viajan en filas
+`User.vcAct{n}Cmd/Params` (Visio ve una acción vacía). Cualquier otra fórmula de acción
+(`GOTOPAGE`, `RUNADDON`…) se conserva tal cual.
 
 ## Robustez
 Mutaciones deterministas de semillas válidas de cada lector (`formats::fuzz`): ningún pánico en

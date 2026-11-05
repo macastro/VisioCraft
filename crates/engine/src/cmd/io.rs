@@ -17,6 +17,7 @@ pub fn write_any(path: &str, doc: &Document, page: u32) -> Result<Vec<u8>, CmdEr
     match ext(path).as_str() {
         "svg" => Ok(visiocraft_export::svg(doc, pg).into_bytes()),
         "png" => visiocraft_export::png(doc, pg, 150.0).ok_or_else(|| CmdError::Failed("could not render".into())),
+        "dxf" => Ok(visiocraft_export::dxf(doc, pg, (pg.scale.ratio() - 1.0).abs() > 1e-9).into_bytes()),
         "pdf" => {
             let pages: Vec<&visiocraft_doc::Page> = doc.pages.iter().filter(|p| !p.background).collect();
             Ok(visiocraft_export::pdf(doc, &pages, None, 0.0))

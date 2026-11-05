@@ -85,6 +85,10 @@ pub struct UiState {
     pub stencil_search: String,
     pub open_stencils: Vec<String>,
     pub status: String,
+    /// The engine tool last applied to the canvas.
+    pub last_tool: String,
+    /// The last accessibility or spelling report.
+    pub review: Option<(String, Value)>,
     pub sticky_color: String,
     pub find: Option<String>,
     pub code_lang: String,
@@ -107,6 +111,8 @@ impl Default for UiState {
             stencil_search: String::new(),
             open_stencils: vec!["flowchart".into(), "basic".into()],
             status: String::new(),
+            last_tool: "pointer".into(),
+            review: None,
             sticky_color: "#FFE98A".into(),
             find: None,
             code_lang: "mermaid".into(),
@@ -162,6 +168,10 @@ impl VisioApp {
         {
             let _ = self.session.run("layout.apply", &json!({}));
         }
+        if let (Ok(v), true) = (&r, matches!(id, "review.accessibility" | "review.spelling")) {
+            self.ui.review = Some((id.to_string(), v.clone()));
+            self.ui.pane = Some(Pane::Issues);
+        }
         match &r {
             Ok(_) => {
                 if !id.starts_with("ui.") && !id.starts_with("select.") && !id.starts_with("view.") {
@@ -190,6 +200,8 @@ impl VisioApp {
             "ui.backstage" => self.ui.backstage = p.get("value").and_then(Value::as_bool).unwrap_or(!self.ui.backstage),
             "ui.tool" => {
                 self.canvas.tool = Tool::parse(&s("tool")).ok_or_else(|| format!("no tool {}", s("tool")))?;
+                self.session.view.tool = s("tool");
+                self.ui.last_tool = s("tool");
             }
             "ui.pane" => {
                 let pane = Pane::parse(&s("pane")).ok_or_else(|| format!("no pane {}", s("pane")))?;
@@ -235,6 +247,16 @@ impl VisioApp {
             "ui.link" | "ui.insertPicture" | "ui.importData" | "ui.orgFromCsv" | "ui.erFromSql" | "ui.dataToFlowchart" | "ui.tag" => {
                 self.ui.pane = Some(Pane::Data);
                 self.panes.data_mode = id.trim_start_matches("ui.").to_string();
+            }
+            "ui.installPlugin" =>
+            {
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(path) = rfd::FileDialog::new().add_filter("WebAssembly", &["wasm"]).pick_file() {
+                    let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("plugin").to_string();
+                    let r = self.session.run("plugin.install", &json!({"name": name, "path": path.to_string_lossy()})).map_err(|e| e.to_string())?;
+                    self.ui.status = format!("{} {}", i18n::tl("Installed"), name);
+                    return Ok(r);
+                }
             }
             "ui.state" => {
                 return Ok(json!({
@@ -282,6 +304,13 @@ impl VisioApp {
         control::poll(self, &ctx);
         assistant::poll(self, &ctx);
         live::poll(self, &ctx);
+        // Tools chosen through commands (tool.*) reach the canvas.
+        if self.session.view.tool != self.ui.last_tool {
+            self.ui.last_tool = self.session.view.tool.clone();
+            if let Some(t) = Tool::parse(&self.ui.last_tool) {
+                self.canvas.tool = t;
+            }
+        }
         self.canvas.overlays = visiocraft_engine::cmd::ai::preview_outlines(&self.session)
             .into_iter()
             .map(|(r, kind)| {

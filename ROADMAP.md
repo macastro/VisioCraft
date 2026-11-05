@@ -16,7 +16,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F7 — Datos | ✅ CSV/XLSX con tipos, vinculación fila↔forma, actualización desde archivo, gráficos de datos y formato condicional, organigrama desde CSV, ER desde SQL DDL, flujograma desde tabla con carriles |
 | F8 — Asistente | ✅ 13 proveedores BYOK, 3 formatos, agente con herramientas de grafo, modos con vista previa en rama, 429 reanudable, coste, *streaming*, acciones rápidas, CLI `ai`, banco `ai-eval` de 40 tareas (métricas con modelos reales pendientes de claves) |
 | F9 — Colaboración en vivo | ✅ `collab-net` (salas WebSocket, roles propietario/editor/comentarista/lector, enlaces de invitación, presencia con cursores y selecciones, seguir, historial y restauración), `visiocraft-server` autoalojado, panel «Sesión en vivo» en Revisar |
-| F10 — Visio avanzado | ⏳ |
+| F10 — Visio avanzado | ✅ hoja de formas por secciones con filas (geometría, User, Prop, controladores, conexiones), acciones con menú y marca, editor de maestros (crear, editar en su página, guardar; las instancias heredan), cotas en escala de dibujo, BPMN/UML completados, DXF, impresión con ajuste/escala/encabezados/rango, plugins WASM en *sandbox*, accesibilidad (AccessKit, Tab por orden de lectura, contraste WCAG, texto alternativo), copiar formato, sombras; catálogo 169/169 |
 | F11 — Distribución | ⏳ |
 
 ## Registro de progreso
@@ -89,3 +89,19 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   remotas, seguir a alguien desplaza la vista. Pruebas: hub (roles, presencia, historial,
   restaurar), WebSocket real, tres sesiones del motor que convergen (con lector rechazado,
   restauración, seguir, invitaciones) y dos ventanas por localhost.
+- **F10** — `sheet.get/addRow/deleteRow` (secciones de la hoja de formas, filas de geometría con
+  corrimiento de celdas), `shape.addAction/actions/runAction` (cambiar celda como `SETF` o ejecutar
+  un comando no vetado; marca con fórmula; menú contextual), `master.fromShape/get/setCell/edit/
+  save/delete`, `dimension.add/update` (texto en la unidad de la escala), +12 BPMN (compuertas
+  inclusiva, por eventos y compleja; eventos de temporizador, mensaje y error; actividad de llamada,
+  almacén de datos, anotación, grupo, asociación) y +11 UML (enumeración, objeto, nodo, artefacto,
+  acción, decisión, bifurcación, activación, composición, agregación, realización), globo;
+  `export::dxf`, `export::pdf_print` (márgenes, escala o ajuste a N×M hojas, centrado, encabezado y
+  pie con campos, cuadrícula, rango de páginas, horizontal); crate `plugin` (wasmi con combustible
+  y memoria acotados, ABI JSON, `docs/plugins.md`, ejemplos en WAT y en Rust) y
+  `plugin.install/list/run/remove` como un paso de deshacer; `review.accessibility` (contraste WCAG
+  4.5:1, tamaño, texto alternativo, nombres de página), `review.spelling` (repetidas, espacios y
+  diccionarios del sistema), `shape.altText`, `select.next` (Tab/Mayús+Tab en orden de lectura,
+  descripción hablada), AccessKit en la app de escritorio, `format.painter`, `format.shadow`,
+  `tool.*`, `insert.text`, `insert.callout`, `page.title`, `view.panZoom` (ventana de desplazamiento
+  y zoom), `ai.run`. Acciones y sombras de ida y vuelta por VSDX.

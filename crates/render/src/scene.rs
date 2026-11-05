@@ -388,7 +388,20 @@ fn shape_items(doc: &Document, page: &Page, s: &Shape, scene: &mut Scene, drawn:
             stroke: None,
         });
     }
-    for (path, no_fill, no_line) in local_sections(doc, s) {
+    let sections = local_sections(doc, s);
+    if num(doc, s, "ShdwPattern").round() as i64 > 0 {
+        // Shadow: the outline, offset and filled with the shadow colour.
+        let off = Vec2::new(num(doc, s, "ShdwOffsetX").clamp(-2.0, 2.0), num(doc, s, "ShdwOffsetY").clamp(-2.0, 2.0));
+        let base = color_cell(doc, s, "ShdwForegnd").unwrap_or(Paint::BLACK);
+        let tr = num(doc, s, "ShdwForegndTrans").clamp(0.0, 1.0) as f32;
+        let paint = base.with_alpha(base.a * (1.0 - tr));
+        for (path, no_fill, _) in &sections {
+            if !no_fill {
+                scene.push(Item::Path { shape: s.id, path: Affine::translate(off) * t * path.clone(), fill: Some(paint), stroke: None });
+            }
+        }
+    }
+    for (path, no_fill, no_line) in sections {
         let path = t * path;
         scene.push(Item::Path { shape: s.id, path, fill: if no_fill { None } else { fill }, stroke: if no_line { None } else { stroke.clone() } });
     }

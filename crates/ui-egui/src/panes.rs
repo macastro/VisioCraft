@@ -362,34 +362,98 @@ fn sheet_pane(app: &mut VisioApp, ui: &mut Ui) {
         ui.label(tl("Nothing selected"));
         return;
     };
-    let Ok(v) = app.session.run("shape.get", &json!({"id": id.0, "all_cells": true})) else { return };
-    let cells = v.get("cells").and_then(Value::as_object).cloned().unwrap_or_default();
-    egui::ScrollArea::vertical().max_height(ui.available_height() - 70.0).show(ui, |ui| {
-        egui::Grid::new("sheet").num_columns(3).striped(true).show(ui, |ui| {
-            for (name, c) in &cells {
-                ui.label(egui::RichText::new(name).monospace().size(11.0));
-                let value = c.get("value").and_then(Value::as_str).unwrap_or("");
-                let formula = c.get("formula").and_then(Value::as_str);
-                ui.label(egui::RichText::new(value).size(11.0));
-                if let Some(f) = formula {
-                    if ui.small_button(egui::RichText::new(format!("={f}")).size(10.5).color(Color32::from_rgb(0x1F, 0x6F, 0x8B))).clicked() {
-                        app.panes.cell_name = name.clone();
-                        app.panes.cell_formula = f.to_string();
+    let Ok(v) = app.session.run("sheet.get", &json!({"id": id.0})) else { return };
+    let sections = v.get("sections").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut pick = |app: &mut VisioApp, name: &str, c: &Value| {
+        app.panes.cell_name = name.to_string();
+        app.panes.cell_formula = match c.get("formula").and_then(Value::as_str) {
+            Some(f) => format!("={f}"),
+            None => c.get("value").and_then(Value::as_str).unwrap_or("").to_string(),
+        };
+    };
+    let cell_row = |ui: &mut Ui, app: &mut VisioApp, name: &str, c: &Value, pick: &mut dyn FnMut(&mut VisioApp, &str, &Value)| {
+        ui.label(egui::RichText::new(name).monospace().size(11.0));
+        let value = c.get("value").and_then(Value::as_str).unwrap_or("");
+        let local = c.get("local").and_then(Value::as_bool).unwrap_or(false);
+        let shown = match c.get("formula").and_then(Value::as_str) {
+            Some(f) => format!("={f}"),
+            None => value.to_string(),
+        };
+        let color = if local { Color32::from_rgb(0x1F, 0x4F, 0xA0) } else { Color32::from_gray(110) };
+        if ui.add(egui::Button::new(egui::RichText::new(shown).size(10.5).color(color)).frame(false)).on_hover_text(value).clicked() {
+            pick(app, name, c);
+        }
+        ui.end_row();
+    };
+    egui::ScrollArea::vertical().max_height(ui.available_height() - 100.0).show(ui, |ui| {
+        let order = [
+            "Shape Transform",
+            "User",
+            "Prop",
+            "Controls",
+            "Connections",
+            "Actions",
+            "Fill Format",
+            "Line Format",
+            "Character",
+            "Paragraph",
+            "Text Block",
+            "Protection",
+            "Miscellaneous",
+        ];
+        for sec in order {
+            let Some(cells) = sections.get(sec).and_then(Value::as_object) else { continue };
+            egui::CollapsingHeader::new(format!("{} ({})", tl(sec), cells.len())).default_open(sec == "Shape Transform" || sec == "Prop").show(
+                ui,
+                |ui| {
+                    egui::Grid::new(("sheet", sec)).num_columns(2).striped(true).show(ui, |ui| {
+                        for (name, c) in cells {
+                            cell_row(ui, app, name, c, &mut pick);
+                        }
+                    });
+                    if matches!(sec, "User" | "Prop" | "Controls" | "Connections") && ui.small_button(format!("+ {}", tl("Insert Row"))).clicked() {
+                        let n = cells.len() + 1;
+                        let _ = app.run("sheet.addRow", json!({"id": id.0, "section": sec, "name": format!("Row_{n}")}));
                     }
-                } else if ui.small_button("…").clicked() {
-                    app.panes.cell_name = name.clone();
-                    app.panes.cell_formula = value.to_string();
+                },
+            );
+        }
+        let geo = sections.get("Geometry").and_then(Value::as_array).cloned().unwrap_or_default();
+        for g in &geo {
+            let sec = g.get("section").and_then(Value::as_str).unwrap_or("Geometry");
+            egui::CollapsingHeader::new(sec).id_salt(sec).show(ui, |ui| {
+                egui::Grid::new(("geo", sec)).num_columns(2).striped(true).show(ui, |ui| {
+                    for row in g.get("rows").and_then(Value::as_array).cloned().unwrap_or_default() {
+                        let r = row.get("row").and_then(Value::as_u64).unwrap_or(0);
+                        let kind = row.get("kind").and_then(Value::as_str).unwrap_or("");
+                        ui.label(egui::RichText::new(format!("{r} {kind}")).strong().size(11.0));
+                        if ui.small_button("−").on_hover_text(tl("Delete Row")).clicked() {
+                            let _ = app.run("sheet.deleteRow", json!({"id": id.0, "section": sec, "row": r}));
+                        }
+                        ui.end_row();
+                        for p in ["X", "Y", "A", "B", "C", "D"] {
+                            if let Some(c) = row.get(p) {
+                                cell_row(ui, app, &format!("{sec}.{p}{r}"), c, &mut pick);
+                            }
+                        }
+                    }
+                });
+                if ui.small_button(format!("+ {}", tl("Insert Row"))).clicked() {
+                    let _ = app.run("sheet.addRow", json!({"id": id.0, "section": sec, "kind": "LineTo"}));
                 }
-                ui.end_row();
-            }
-        });
+            });
+        }
+        if ui.small_button(format!("+ {}", tl("Geometry"))).clicked() {
+            let _ = app.run("sheet.addRow", json!({"id": id.0, "section": "Geometry", "kind": "LineTo", "cells": {"X": "=Width", "Y": "=Height"}}));
+        }
     });
     ui.separator();
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut app.panes.cell_name).hint_text(tl("Name")).desired_width(90.0));
+        ui.add(egui::TextEdit::singleline(&mut app.panes.cell_name).hint_text(tl("Name")).desired_width(100.0));
         ui.add(egui::TextEdit::singleline(&mut app.panes.cell_formula).hint_text(tl("Formula")).desired_width(140.0));
         if ui.button("OK").clicked() && !app.panes.cell_name.is_empty() {
             let (n, f) = (app.panes.cell_name.clone(), app.panes.cell_formula.clone());
+            let f = f.strip_prefix('=').unwrap_or(&f).to_string();
             let _ = app.run("shape.setCell", json!({"id": id.0, "name": n, "formula": f}));
         }
     });
@@ -426,6 +490,31 @@ fn layers_pane(app: &mut VisioApp, ui: &mut Ui) {
 
 fn issues_pane(app: &mut VisioApp, ui: &mut Ui) {
     heading(ui, "Issues");
+    if let Some((what, v)) = app.ui.review.clone() {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(tl(if what == "review.spelling" { "Spelling" } else { "Accessibility" })).strong());
+            if ui.small_button("×").clicked() {
+                app.ui.review = None;
+            }
+        });
+        let list = v.get("issues").and_then(Value::as_array).cloned().unwrap_or_default();
+        if list.is_empty() {
+            ui.colored_label(Tokens::get(ui.ctx()).green, tl("No issues found"));
+        }
+        for i in list.iter().take(300) {
+            let msg = i.get("message").and_then(Value::as_str).unwrap_or("");
+            let resp = ui.add(egui::Label::new(format!("• {msg}")).sense(Sense::click()));
+            if resp.clicked()
+                && let Some(id) = i.get("id").and_then(Value::as_u64)
+            {
+                if let Some(pg) = i.get("page").and_then(Value::as_u64) {
+                    let _ = app.run("page.select", json!({"id": pg}));
+                }
+                let _ = app.run("select.set", json!({"ids": [id]}));
+            }
+        }
+        ui.separator();
+    }
     let Ok(v) = app.session.run("diagram.validate", &json!({})) else { return };
     ui.label(format!("{}: {}", tl("Diagram"), v.get("type").and_then(Value::as_str).unwrap_or("")));
     let issues = v.get("issues").and_then(Value::as_array).cloned().unwrap_or_default();

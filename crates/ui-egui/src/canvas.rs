@@ -901,6 +901,13 @@ fn keyboard(app: &mut VisioApp, ui: &Ui) {
                         app.canvas.tool = crate::Tool::Pointer;
                         app.run("select.none", json!({}))
                     }
+                    (egui::Key::Tab, false, back) => {
+                        let r = app.run("select.next", json!({"back": back}));
+                        if let Ok(v) = &r {
+                            app.ui.status = v.get("description").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+                        }
+                        r
+                    }
                     (egui::Key::F2, _, _) => {
                         if let Some(id) = app.selected() {
                             start_editing(app, id);
@@ -1046,10 +1053,62 @@ pub fn show(app: &mut VisioApp, ui: &mut Ui) {
     }
     resp.context_menu(|ui| context_menu(app, ui));
     if resp.has_focus() {
+        // Keep Tab and the arrows on the canvas (shape navigation and nudging).
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(resp.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false })
+        });
         keyboard(app, ui);
     }
+    // Screen readers: the canvas announces the selection.
+    let spoken = match app.selected() {
+        Some(id) => visiocraft_engine::cmd::visio::describe(&app.session, id),
+        None => crate::i18n::tl("Drawing canvas").to_string(),
+    };
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, spoken.clone()));
     paint_overlays(app, ui, &t);
+    if app.session.view.pan_zoom {
+        pan_zoom_window(app, ui);
+    }
     text_editor(app, ui);
+}
+
+/// The pan & zoom window: the whole page in miniature with the visible area; click or drag to
+/// move the view.
+fn pan_zoom_window(app: &mut VisioApp, ui: &mut Ui) {
+    let Some(page) = app.session.page() else { return };
+    let (pw, ph) = (page.width.max(0.1), page.height.max(0.1));
+    let size = vec2(180.0, 140.0);
+    let area = Rect::from_min_size(app.canvas.rect.max - size - vec2(12.0, 12.0), size);
+    let k = ((size.x - 12.0) as f64 / pw).min((size.y - 12.0) as f64 / ph);
+    let o = area.center() - vec2((pw * k) as f32 / 2.0, (ph * k) as f32 / 2.0);
+    let map = |p: Point| pos2(o.x + (p.x * k) as f32, o.y + ((ph - p.y) * k) as f32);
+    let painter = ui.painter_at(area);
+    painter.rect_filled(area, 4.0, Color32::from_rgba_unmultiplied(250, 250, 250, 235));
+    painter.rect_stroke(area, 4.0, Stroke::new(1.0, Color32::from_gray(150)), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        Rect::from_two_pos(map(Point::new(0.0, 0.0)), map(Point::new(pw, ph))),
+        0.0,
+        Stroke::new(1.0, Color32::from_gray(120)),
+        egui::StrokeKind::Inside,
+    );
+    let doc = &app.session.doc;
+    for s in page.shapes.values().filter(|s| s.parent.is_none()).take(20_000) {
+        let b = shape_bounds(doc, page, s);
+        painter.rect_filled(Rect::from_two_pos(map(Point::new(b.x0, b.y0)), map(Point::new(b.x1, b.y1))), 0.0, Color32::from_rgb(0x9C, 0xB8, 0xE0));
+    }
+    let c = &app.canvas;
+    let (a, b) = (c.to_page(c.rect.left_top()), c.to_page(c.rect.right_bottom()));
+    let view = Rect::from_two_pos(map(a), map(b));
+    painter.rect_stroke(view, 0.0, Stroke::new(2.0, Color32::from_rgb(0xD1, 0x3B, 0x3B)), egui::StrokeKind::Middle);
+    let resp = ui.interact(area, ui.scope_id().with("vc-panzoom"), Sense::click_and_drag());
+    if (resp.clicked() || resp.dragged())
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        // Centre the view on the clicked point.
+        let target = Point::new(f64::from(p.x - o.x) / k, ph - f64::from(p.y - o.y) / k);
+        let (w, h) = (b.x - a.x, a.y - b.y);
+        app.canvas.origin = Point::new(target.x - w / 2.0, target.y + h / 2.0);
+    }
 }
 
 fn context_menu(app: &mut VisioApp, ui: &mut Ui) {
@@ -1067,6 +1126,22 @@ fn context_menu(app: &mut VisioApp, ui: &mut Ui) {
         mi(ui, app, "Group", "arrange.group", json!({}));
         mi(ui, app, "Container", "container.add", json!({}));
         ui.separator();
+        // The shape's own actions (Actions section), with their check marks.
+        if let Some(id) = app.selected()
+            && let Ok(v) = app.session.run("shape.actions", &json!({"id": id.0}))
+            && let Some(list) = v.get("actions").and_then(serde_json::Value::as_array).filter(|l| !l.is_empty())
+        {
+            for a in list.clone() {
+                let menu = a.get("menu").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+                let checked = a.get("checked").and_then(serde_json::Value::as_bool).unwrap_or(false);
+                let row = a.get("row").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                if ui.button(format!("{} {menu}", if checked { "✔" } else { "  " })).clicked() {
+                    let _ = app.run("shape.runAction", json!({"id": id.0, "row": row}));
+                    ui.close();
+                }
+            }
+            ui.separator();
+        }
         mi(ui, app, "Shape Data", "ui.pane", json!({"pane": "shape"}));
         mi(ui, app, "Shape Sheet", "ui.pane", json!({"pane": "sheet"}));
     } else {

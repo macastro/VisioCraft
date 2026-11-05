@@ -7,6 +7,9 @@ use visiocraft_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use visiocraft_doc::{Document, Page};
 use visiocraft_render::{Item, Paint, Scene, SceneOptions, View, build, encode_png, rasterize};
 
+mod dxf;
+pub use dxf::dxf;
+
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -244,39 +247,175 @@ fn pdf_content(scene: &Scene) -> String {
     out
 }
 
+/// Print settings (Visio's Page Setup → Print Setup).
+#[derive(Clone, Debug)]
+pub struct PrintOptions {
+    /// Sheet size in inches (already landscape-swapped by the caller if wanted).
+    pub paper: (f64, f64),
+    /// Margins in inches.
+    pub margin: f64,
+    /// Overlap between tiles (inches of drawing).
+    pub overlap: f64,
+    /// Print scale (1 = actual size); ignored when `fit` is set.
+    pub scale: f64,
+    /// Fit the drawing on this many sheets across and down.
+    pub fit: Option<(u32, u32)>,
+    /// Header and footer; `&p` page number, `&n` sheet count, `&f` drawing name, `&g` page name.
+    pub header: String,
+    pub footer: String,
+    pub name: String,
+    /// Print the grid.
+    pub gridlines: bool,
+    /// Centre the drawing on a single sheet.
+    pub center: bool,
+}
+
+impl Default for PrintOptions {
+    fn default() -> Self {
+        PrintOptions {
+            paper: (8.5, 11.0),
+            margin: 0.25,
+            overlap: 0.25,
+            scale: 1.0,
+            fit: None,
+            header: String::new(),
+            footer: String::new(),
+            name: String::new(),
+            gridlines: false,
+            center: true,
+        }
+    }
+}
+
 /// A vector PDF of pages. With `paper`, each drawing is tiled over sheets of that size (inches,
 /// with `overlap` between tiles) — Visio's tiled printing.
 pub fn pdf(doc: &Document, pages: &[&Page], paper: Option<(f64, f64)>, overlap: f64) -> Vec<u8> {
-    // (content stream, sheet width, sheet height) in points.
-    let mut sheets: Vec<(String, f64, f64)> = Vec::new();
+    match paper {
+        Some(paper) => pdf_print(doc, pages, &PrintOptions { paper, overlap, margin: 0.0, center: false, ..PrintOptions::default() }),
+        None => pdf_sheets(pages.iter().map(|page| {
+            let scene = build(doc, page, &SceneOptions { printing: true, ..SceneOptions::default() });
+            let r = export_rect(page, &scene);
+            let body = pdf_content(&scene);
+            let (x, y, w, h) = (f(r.x0), f(r.y0), f(r.width()), f(r.height()));
+            let content =
+                format!("q 72 0 0 72 0 0 cm 1 0 0 1 {} {} cm {x} {y} {w} {h} re W n\n1 1 1 rg {x} {y} {w} {h} re f\n{body}Q\n", f(-r.x0), f(-r.y0));
+            (content, r.width() * 72.0, r.height() * 72.0)
+        })),
+    }
+}
+
+/// Where a header or footer line goes: sheet number, count, page name, and its box (x, baseline, width).
+struct Band<'a> {
+    sheet: usize,
+    count: usize,
+    page_name: &'a str,
+    x: f64,
+    y: f64,
+    w: f64,
+}
+
+fn header_footer(text: &str, o: &PrintOptions, b: &Band<'_>) -> String {
+    let (sheet, count, page_name, x, y, w) = (b.sheet, b.count, b.page_name, b.x, b.y, b.w);
+    if text.trim().is_empty() {
+        return String::new();
+    }
+    let t: String = text
+        .replace("&p", &sheet.to_string())
+        .replace("&n", &count.to_string())
+        .replace("&f", &o.name)
+        .replace("&g", page_name)
+        .chars()
+        .take(200)
+        .collect();
+    let size = 0.12;
+    let width = visiocraft_text::measure(&t, size);
+    let path = visiocraft_text::outline(&t, size, Point::new(x + (w - width).max(0.0) / 2.0, y));
+    let mut out = String::new();
+    pdf_path(&mut out, &pdf_quads_to_cubics(&path));
+    out.push_str("0.25 0.25 0.25 rg f\n");
+    out
+}
+
+fn grid(r: Rect) -> String {
+    let mut out = String::from("0.85 0.85 0.85 RG 0.004 w [] 0 d\n");
+    let step = 0.25;
+    let mut x = (r.x0 / step).floor() * step;
+    while x <= r.x1 && out.len() < 2_000_000 {
+        let _ = writeln!(out, "{} {} m {} {} l S", f(x), f(r.y0), f(x), f(r.y1));
+        x += step;
+    }
+    let mut y = (r.y0 / step).floor() * step;
+    while y <= r.y1 && out.len() < 4_000_000 {
+        let _ = writeln!(out, "{} {} m {} {} l S", f(r.x0), f(y), f(r.x1), f(y));
+        y += step;
+    }
+    out
+}
+
+/// Print-ready PDF: margins, scale or fit-to-sheets, tiling with overlap, centring, header and
+/// footer, optional grid.
+pub fn pdf_print(doc: &Document, pages: &[&Page], o: &PrintOptions) -> Vec<u8> {
+    let (pw, ph) = (o.paper.0.clamp(1.0, 200.0), o.paper.1.clamp(1.0, 200.0));
+    let m = if o.margin.is_finite() { o.margin.clamp(0.0, pw.min(ph) / 3.0) } else { 0.25 };
+    let band = if o.header.trim().is_empty() && o.footer.trim().is_empty() { 0.0 } else { 0.3 };
+    let (aw, ah) = (pw - 2.0 * m, (ph - 2.0 * m - 2.0 * band).max(0.5));
+    let overlap = if o.overlap.is_finite() { o.overlap.clamp(0.0, 2.0) } else { 0.25 };
+    // (content, page name) per sheet; header/footer are added once the count is known.
+    let mut sheets: Vec<(String, String)> = Vec::new();
     for page in pages {
         let scene = build(doc, page, &SceneOptions { printing: true, ..SceneOptions::default() });
         let r = export_rect(page, &scene);
         let body = pdf_content(&scene);
-        let tiles: Vec<Rect> = match paper {
-            Some((pw, ph)) if pw > 0.5 && ph > 0.5 => {
-                let (sw, sh) = ((pw - overlap).max(0.25), (ph - overlap).max(0.25));
-                let nx = (r.width() / sw).ceil().clamp(1.0, 50.0) as usize;
-                let ny = (r.height() / sh).ceil().clamp(1.0, 50.0) as usize;
-                let mut v = Vec::new();
-                for j in 0..ny {
-                    for i in 0..nx {
-                        let x0 = r.x0 + i as f64 * sw;
-                        let y1 = r.y1 - j as f64 * sh;
-                        v.push(Rect::new(x0, y1 - ph, x0 + pw, y1));
-                    }
-                }
-                v
+        let gridlines = if o.gridlines { grid(r) } else { String::new() };
+        let k = match o.fit {
+            Some((nx, ny)) => {
+                let (nx, ny) = (f64::from(nx.clamp(1, 50)), f64::from(ny.clamp(1, 50)));
+                (nx * aw / r.width().max(1e-6)).min(ny * ah / r.height().max(1e-6))
             }
-            _ => vec![r],
+            None if o.scale.is_finite() && o.scale > 0.0 => o.scale.clamp(0.01, 100.0),
+            None => 1.0,
         };
-        for t in tiles {
-            let (x, y, w, h) = (f(t.x0), f(t.y0), f(t.width()), f(t.height()));
-            let content =
-                format!("q 72 0 0 72 0 0 cm 1 0 0 1 {} {} cm {x} {y} {w} {h} re W n\n1 1 1 rg {x} {y} {w} {h} re f\n{body}Q\n", f(-t.x0), f(-t.y0));
-            sheets.push((content, t.width() * 72.0, t.height() * 72.0));
+        // A tile in drawing units.
+        let (tw, th) = (aw / k, ah / k);
+        let (sw, sh) = ((tw - overlap).max(tw * 0.25), (th - overlap).max(th * 0.25));
+        let nx = ((r.width() - overlap).max(1e-9) / sw).ceil().clamp(1.0, 50.0) as usize;
+        let ny = ((r.height() - overlap).max(1e-9) / sh).ceil().clamp(1.0, 50.0) as usize;
+        for j in 0..ny {
+            for i in 0..nx {
+                let mut x0 = r.x0 + i as f64 * sw;
+                let mut y1 = r.y1 - j as f64 * sh;
+                if o.center && nx == 1 && ny == 1 {
+                    x0 = r.center().x - tw / 2.0;
+                    y1 = r.center().y + th / 2.0;
+                }
+                let t = Rect::new(x0, y1 - th, x0 + tw, y1);
+                let (cx, cy, cw, ch) = (f(t.x0), f(t.y0), f(t.width()), f(t.height()));
+                let content = format!(
+                    "q 72 0 0 72 0 0 cm q 1 0 0 1 {} {} cm {k} 0 0 {k} 0 0 cm 1 0 0 1 {} {} cm {cx} {cy} {cw} {ch} re W n\n{gridlines}{body}Q\n",
+                    f(m),
+                    f(m + band),
+                    f(-t.x0),
+                    f(-t.y0),
+                    k = f(k)
+                );
+                sheets.push((content, page.name.clone()));
+            }
         }
     }
+    let count = sheets.len();
+    pdf_sheets(sheets.into_iter().enumerate().map(|(i, (mut content, name))| {
+        let top = Band { sheet: i + 1, count, page_name: &name, x: m, y: ph - m - 0.18, w: pw - 2.0 * m };
+        let bottom = Band { y: m + 0.06, ..top };
+        content.push_str(&header_footer(&o.header, o, &top));
+        content.push_str(&header_footer(&o.footer, o, &bottom));
+        content.push_str("Q\n");
+        (content, pw * 72.0, ph * 72.0)
+    }))
+}
+
+/// Assembles a PDF from (content stream, width pt, height pt) sheets.
+fn pdf_sheets(sheets: impl Iterator<Item = (String, f64, f64)>) -> Vec<u8> {
+    let sheets: Vec<(String, f64, f64)> = sheets.collect();
     let mut objects: Vec<String> = Vec::new();
     // 1 catalog, 2 pages, then (page, content) pairs.
     let kids: Vec<String> = (0..sheets.len()).map(|i| format!("{} 0 R", 3 + i * 2)).collect();

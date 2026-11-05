@@ -1,0 +1,19 @@
+[package]
+name = "visiocraft-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft WASM plugin sandbox (wasmi): fuel and memory limits, JSON in, commands out"
+
+[lints]
+workspace = true
+
+[dependencies]
+wasmi = { version = "0.47", default-features = false, features = ["std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+wat = "1"

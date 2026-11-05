@@ -21,10 +21,13 @@ pub mod io;
 pub mod layer;
 pub mod layout;
 pub mod page;
+pub mod plugin;
 pub mod query;
 pub mod shape;
+pub mod sheet;
 pub mod smart;
 pub mod view;
+pub mod visio;
 
 /// Commands the assistant may never run (file, print, plugins, preferences, undo, live sessions).
 pub const AI_VETOED: &[&str] = &[
@@ -46,6 +49,7 @@ pub const AI_VETOED: &[&str] = &[
     "prefs.set",
     "ai.apply",
     "ai.discard",
+    "ai.run",
 ];
 
 /// No parameters.
@@ -94,5 +98,8 @@ pub fn registry() -> Registry {
     data::register(&mut r);
     ai::register(&mut r);
     collab::register(&mut r);
+    visio::register(&mut r);
+    sheet::register(&mut r);
+    plugin::register(&mut r);
     r
 }

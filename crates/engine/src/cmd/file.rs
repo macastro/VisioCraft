@@ -57,6 +57,49 @@ pub struct PrintParams {
     /// Only the current page.
     #[serde(default)]
     pub current: bool,
+    /// Page range, 1-based: `"1-3,5"`.
+    #[serde(default)]
+    pub pages: Option<String>,
+    #[serde(default)]
+    pub landscape: bool,
+    /// Margins (inches; default 0.25).
+    #[serde(default)]
+    pub margin: Option<f64>,
+    /// Print scale in percent (100 = actual size).
+    #[serde(default)]
+    pub scale: Option<f64>,
+    /// Fit on `[across, down]` sheets.
+    #[serde(default)]
+    pub fit: Option<[u32; 2]>,
+    /// Header and footer (`&p` sheet, `&n` count, `&f` drawing, `&g` page name).
+    #[serde(default)]
+    pub header: Option<String>,
+    #[serde(default)]
+    pub footer: Option<String>,
+    #[serde(default)]
+    pub gridlines: bool,
+}
+
+/// Parses `"1-3,5"` into 1-based page positions (bounded).
+pub fn page_range(spec: &str, count: usize) -> Result<Vec<usize>, CmdError> {
+    let mut out = Vec::new();
+    for part in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let (a, b) = match part.split_once('-') {
+            Some((a, b)) => (a.trim(), b.trim()),
+            None => (part, part),
+        };
+        let a: usize = a.parse().map_err(|_| CmdError::Params(format!("bad page range `{part}`")))?;
+        let b: usize = if b.is_empty() { count } else { b.parse().map_err(|_| CmdError::Params(format!("bad page range `{part}`")))? };
+        if a == 0 || b < a {
+            return Err(CmdError::Params(format!("bad page range `{part}`")));
+        }
+        for i in a..=b.min(count).min(a.saturating_add(10_000)) {
+            if !out.contains(&i) {
+                out.push(i);
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -175,12 +218,33 @@ pub fn register(r: &mut Registry) {
             .ro()
             .doc("Writes a print-ready PDF, tiling large drawings over sheets of the paper size."),
         |s, p: PrintParams| {
-            let paper = visiocraft_export::paper(p.paper.as_deref().unwrap_or("letter"));
-            let pages: Vec<&visiocraft_doc::Page> = s.doc.pages.iter().filter(|x| !x.background && (!p.current || x.id == s.page)).collect();
-            let overlap = p.overlap.filter(|o| o.is_finite()).unwrap_or(0.25).clamp(0.0, 2.0);
-            let bytes = visiocraft_export::pdf(&s.doc, &pages, Some(paper), overlap);
+            let (w, h) = visiocraft_export::paper(p.paper.as_deref().unwrap_or("letter"));
+            let paper = if p.landscape { (w.max(h), w.min(h)) } else { (w, h) };
+            let fg: Vec<&visiocraft_doc::Page> = s.doc.pages.iter().filter(|x| !x.background).collect();
+            let pages: Vec<&visiocraft_doc::Page> = match (&p.pages, p.current) {
+                (_, true) => fg.iter().copied().filter(|x| x.id == s.page).collect(),
+                (Some(r), false) => page_range(r, fg.len())?.into_iter().filter_map(|i| fg.get(i - 1).copied()).collect(),
+                _ => fg,
+            };
+            if pages.is_empty() {
+                return fail("no pages to print");
+            }
+            let o = visiocraft_export::PrintOptions {
+                paper,
+                margin: p.margin.filter(|m| m.is_finite()).unwrap_or(0.25),
+                overlap: p.overlap.filter(|o| o.is_finite()).unwrap_or(0.25).clamp(0.0, 2.0),
+                scale: p.scale.filter(|v| v.is_finite() && *v > 0.0).map(|v| v / 100.0).unwrap_or(1.0),
+                fit: p.fit.map(|[a, b]| (a, b)),
+                header: p.header.unwrap_or_default(),
+                footer: p.footer.unwrap_or_default(),
+                name: s.path.as_deref().and_then(|x| x.rsplit(['/', '\\']).next()).unwrap_or("dibujo").to_string(),
+                gridlines: p.gridlines,
+                center: true,
+            };
+            let bytes = visiocraft_export::pdf_print(&s.doc, &pages, &o);
+            let sheets = String::from_utf8_lossy(&bytes).matches("/Type /Page ").count();
             write_file(&p.path, &bytes)?;
-            Ok(json!({"path": p.path, "bytes": bytes.len()}))
+            Ok(json!({"path": p.path, "bytes": bytes.len(), "sheets": sheets}))
         },
     );
     r.add(

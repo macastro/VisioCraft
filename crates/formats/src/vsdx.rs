@@ -167,9 +167,36 @@ fn cell_of(name: &str, c: &Element) -> Option<Cell> {
     Some(cell)
 }
 
+fn n_is_index(n: &str) -> bool {
+    !n.is_empty() && n.len() < 4 && n.chars().all(|c| c.is_ascii_digit())
+}
+
+/// `SETF(GetRef(Prop.X),"""text""")` or `SETF(GetRef(Prop.X),"Width*2")` → (cell, formula).
+fn parse_setf(f: &str) -> Option<(String, String)> {
+    let inner = f.trim().strip_prefix("SETF(")?.strip_suffix(')')?;
+    let (target, value) = inner.split_once(',')?;
+    let cell = target.trim().strip_prefix("GetRef(")?.strip_suffix(')')?.trim().to_string();
+    let v = value.trim().strip_prefix('"')?.strip_suffix('"')?.replace("\"\"", "\"");
+    // A quoted string inside the formula is a text value; anything else is a formula.
+    let formula = match v.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+        Some(text) => text.to_string(),
+        None => format!("={v}"),
+    };
+    Some((cell, formula))
+}
+
+/// The SETF formula for an action that sets `cell` to `formula` (`=…` formula or text).
+fn setf(cell: &str, formula: &str) -> String {
+    let inner = match formula.strip_prefix('=') {
+        Some(f) => f.to_string(),
+        None => format!("\"{}\"", formula),
+    };
+    format!("SETF(GetRef({cell}),\"{}\")", inner.replace('"', "\"\""))
+}
+
 /// Section names we model; others are kept as raw XML.
 fn modelled_section(n: &str) -> bool {
-    matches!(n, "Geometry" | "Connection" | "Property" | "User" | "Character" | "Paragraph" | "Control")
+    matches!(n, "Geometry" | "Connection" | "Property" | "User" | "Character" | "Paragraph" | "Control" | "Actions")
 }
 
 /// Reads a shape element's cells, sections and text into `sh` (overlaying what it has).
@@ -201,6 +228,59 @@ fn read_shape_content(e: &Element, sh: &mut Shape) {
         let mut p = sh.preserved_xml.take().unwrap_or_default();
         p.push_str(&preserved);
         sh.preserved_xml = Some(p);
+    }
+}
+
+/// The Actions section (menu, check mark, `SETF` actions).
+fn read_actions(sec: &Element, sh: &mut Shape) {
+    for (i, r) in sec.children_named("Row").enumerate().take(256) {
+        let n = r.attr("IX").and_then(|v| v.parse::<usize>().ok()).unwrap_or(i) + 1;
+        for c in r.children_named("Cell") {
+            match c.attr("N") {
+                Some(f @ ("Menu" | "Checked" | "Disabled")) => {
+                    let name = format!("Actions.{n}.{f}");
+                    if let Some(cell) = cell_of(&name, c) {
+                        sh.cells.insert(name, cell);
+                    }
+                }
+                Some("Action") => match c.attr("F").and_then(parse_setf) {
+                    Some((cell, formula)) => {
+                        sh.cells.insert(format!("Actions.{n}.SetCell"), Cell::value(cell.as_str()));
+                        sh.cells.insert(format!("Actions.{n}.Formula"), Cell::value(formula.as_str()));
+                    }
+                    None => {
+                        if let Some(cell) = cell_of("Action", c) {
+                            sh.cells.insert(format!("Actions.{n}.Action"), cell);
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Property and User rows.
+fn read_rows(n: &str, sec: &Element, sh: &mut Shape) {
+    let prefix = if n == "Property" { names::PROP_PREFIX } else { names::USER_PREFIX };
+    for r in sec.children_named("Row") {
+        let Some(rn) = r.attr("N") else { continue };
+        if let Some(c) = r.children_named("Cell").find(|c| c.attr("N") == Some("Value"))
+            && let Some(cell) = cell_of("Value", c)
+        {
+            // VisioCraft command actions travel as User.vcAct{n}{Cmd|Params}.
+            if let Some((n, f)) = rn.strip_prefix("vcAct").and_then(|x| x.find(|ch: char| !ch.is_ascii_digit()).map(|i| x.split_at(i)))
+                && n_is_index(n)
+                && matches!(f, "Cmd" | "Params")
+            {
+                sh.cells.insert(format!("Actions.{n}.{f}"), cell);
+                continue;
+            }
+            sh.cells.insert(format!("{prefix}{rn}"), cell);
+        }
+        if let Some(l) = r.children_named("Cell").find(|c| c.attr("N") == Some("Label")).and_then(|c| c.attr("V")) {
+            sh.cells.insert(format!("{prefix}{rn}.Label"), Cell::value(l));
+        }
     }
 }
 
@@ -267,20 +347,8 @@ fn read_section(n: &str, sec: &Element, sh: &mut Shape, preserved: &mut String) 
                 sh.controls = Some(count);
             }
         }
-        "Property" | "User" => {
-            let prefix = if n == "Property" { names::PROP_PREFIX } else { names::USER_PREFIX };
-            for r in sec.children_named("Row") {
-                let Some(rn) = r.attr("N") else { continue };
-                if let Some(c) = r.children_named("Cell").find(|c| c.attr("N") == Some("Value"))
-                    && let Some(cell) = cell_of("Value", c)
-                {
-                    sh.cells.insert(format!("{prefix}{rn}"), cell);
-                }
-                if let Some(l) = r.children_named("Cell").find(|c| c.attr("N") == Some("Label")).and_then(|c| c.attr("V")) {
-                    sh.cells.insert(format!("{prefix}{rn}.Label"), Cell::value(l));
-                }
-            }
-        }
+        "Actions" => read_actions(sec, sh),
+        "Property" | "User" => read_rows(n, sec, sh),
         "Character" | "Paragraph" => {
             let prefix = if n == "Character" { "Char." } else { "Para." };
             let rows: Vec<&Element> = sec.children_named("Row").collect();
@@ -705,6 +773,7 @@ struct Buckets<'a> {
     conns: Points<'a>,
     ctrls: Points<'a>,
     geo: BTreeMap<(usize, usize), Cells>,
+    actions: BTreeMap<usize, BTreeMap<String, Cell>>,
 }
 
 /// Sorts cells into sections; singleton cells are written right away.
@@ -725,6 +794,12 @@ fn bucket_cells<'a>(sh: &Shape, out: &mut String) -> Buckets<'a> {
         } else if let Some(rest) = n.strip_prefix(names::USER_PREFIX) {
             if rest != "role" && rest != "vsdxMaster" {
                 b.users.insert(rest.to_string(), (c.clone(), computed));
+            }
+        } else if let Some(rest) = n.strip_prefix("Actions.") {
+            if let Some((i, f)) = rest.split_once('.')
+                && let Ok(i) = i.parse::<usize>()
+            {
+                b.actions.entry(i).or_default().insert(f.to_string(), c.clone());
             }
         } else if let Some(rest) = n.strip_prefix(names::CONNECTION_PREFIX) {
             let (p, i) = rest.split_at(1);
@@ -754,7 +829,15 @@ fn bucket_cells<'a>(sh: &Shape, out: &mut String) -> Buckets<'a> {
 
 /// Groups a shape's cells into singleton cells and sections.
 fn shape_cells_xml(sh: &Shape, out: &mut String) {
-    let Buckets { chars, paras, props, users, conns, ctrls, geo } = bucket_cells(sh, out);
+    let Buckets { chars, paras, props, mut users, conns, ctrls, geo, actions } = bucket_cells(sh, out);
+    // Command actions (VisioCraft's own) ride in User rows; Visio sees a harmless no-op action.
+    for (i, a) in &actions {
+        for f in ["Cmd", "Params"] {
+            if let Some(c) = a.get(f) {
+                users.insert(format!("vcAct{i}{f}"), (c.clone(), None));
+            }
+        }
+    }
     let row = |out: &mut String, cells: &[(String, Cell, Option<CellValue>)]| {
         for (p, c, v) in cells {
             cell_xml(out, p, c, v.as_ref());
@@ -785,6 +868,27 @@ fn shape_cells_xml(sh: &Shape, out: &mut String) {
         for (rn, (c, v)) in &users {
             out.push_str(&format!("<Row N=\"{}\">", escape(rn)));
             cell_xml(out, "Value", c, v.as_ref());
+            out.push_str("</Row>");
+        }
+        out.push_str("</Section>");
+    }
+    if !actions.is_empty() && !preserved.contains("N=\"Actions\"") {
+        out.push_str("<Section N=\"Actions\">");
+        for (i, a) in &actions {
+            out.push_str(&format!("<Row IX=\"{}\">", i.saturating_sub(1)));
+            for f in ["Menu", "Checked", "Disabled"] {
+                if let Some(c) = a.get(f) {
+                    cell_xml(out, f, c, None);
+                }
+            }
+            let text = |k: &str| a.get(k).map(|c| c.value.text()).unwrap_or_default();
+            if let Some(cell) = a.get("SetCell").map(|c| c.value.text()).filter(|c| !c.is_empty()) {
+                out.push_str(&format!("<Cell N=\"Action\" V=\"0\" F=\"{}\"/>", escape(&setf(&cell, &text("Formula")))));
+            } else if let Some(c) = a.get("Action") {
+                cell_xml(out, "Action", c, None);
+            } else {
+                out.push_str("<Cell N=\"Action\" V=\"0\"/>");
+            }
             out.push_str("</Row>");
         }
         out.push_str("</Section>");

@@ -298,6 +298,12 @@ fn basic() -> Vec<Master> {
             .cell(names::FILL_PATTERN, "0")
             .text("Texto")
             .done(),
+        master("basic.callout", s, "Callout", "Globo", "note", 1.5, 0.8)
+            .poly(&[(0.0, 0.25), (0.15, 0.25), (0.05, 0.0), (0.35, 0.25), (1.0, 0.25), (1.0, 1.0), (0.0, 1.0)], false)
+            .cell(names::FILL_FOREGND, "#FFF6D5")
+            .text("Nota")
+            .kw(&["callout", "globo", "nota", "annotation"])
+            .done(),
         master("basic.line", s, "Line", "Línea", "", 1.0, 0.0).kind(ShapeKind::Connector).cell(names::ROUTE_STYLE, "2").done(),
         master("basic.connector", s, "Dynamic connector", "Conector dinámico", "edge", 1.0, 0.0)
             .kind(ShapeKind::Connector)
@@ -417,6 +423,126 @@ fn bpmn() -> Vec<Master> {
             .poly(&[(0.0, 0.0), (1.0, 0.0), (1.0, 0.75), (0.75, 1.0), (0.0, 1.0)], false)
             .sides()
             .done(),
+        master("bpmn.inclusiveGateway", s, "Inclusive gateway", "Compuerta inclusiva", "gateway", 0.6, 0.6)
+            .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
+            .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.72", "=Height*0.5", "=Width*0.5", "=Height*0.72"])], true)
+            .sides()
+            .kw(&["or"])
+            .done(),
+        master("bpmn.eventGateway", s, "Event-based gateway", "Compuerta basada en eventos", "gateway", 0.6, 0.6)
+            .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
+            .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.75", "=Height*0.5", "=Width*0.5", "=Height*0.75"])], true)
+            .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.7", "=Height*0.5", "=Width*0.5", "=Height*0.7"])], true)
+            .geom(
+                &[
+                    (MoveTo, &["=Width*0.5", "=Height*0.62"]),
+                    (LineTo, &["=Width*0.61", "=Height*0.54"]),
+                    (LineTo, &["=Width*0.57", "=Height*0.41"]),
+                    (LineTo, &["=Width*0.43", "=Height*0.41"]),
+                    (LineTo, &["=Width*0.39", "=Height*0.54"]),
+                    (LineTo, &["=Width*0.5", "=Height*0.62"]),
+                ],
+                true,
+            )
+            .sides()
+            .done(),
+        master("bpmn.complexGateway", s, "Complex gateway", "Compuerta compleja", "gateway", 0.6, 0.6)
+            .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
+            .geom(
+                &[
+                    (MoveTo, &["=Width*0.5", "=Height*0.3"]),
+                    (LineTo, &["=Width*0.5", "=Height*0.7"]),
+                    (MoveTo, &["=Width*0.3", "=Height*0.5"]),
+                    (LineTo, &["=Width*0.7", "=Height*0.5"]),
+                    (MoveTo, &["=Width*0.36", "=Height*0.36"]),
+                    (LineTo, &["=Width*0.64", "=Height*0.64"]),
+                    (MoveTo, &["=Width*0.36", "=Height*0.64"]),
+                    (LineTo, &["=Width*0.64", "=Height*0.36"]),
+                ],
+                true,
+            )
+            .sides()
+            .done(),
+        master("bpmn.timerEvent", s, "Timer event", "Evento de temporizador", "event", 0.45, 0.45)
+            .ellipse()
+            .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.9", "=Height*0.5", "=Width*0.5", "=Height*0.9"])], true)
+            .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.78", "=Height*0.5", "=Width*0.5", "=Height*0.78"])], true)
+            .geom(
+                &[(MoveTo, &["=Width*0.5", "=Height*0.72"]), (LineTo, &["=Width*0.5", "=Height*0.5"]), (LineTo, &["=Width*0.66", "=Height*0.5"])],
+                true,
+            )
+            .sides()
+            .kw(&["clock", "reloj", "time"])
+            .done(),
+        master("bpmn.messageEvent", s, "Message event", "Evento de mensaje", "event", 0.45, 0.45)
+            .ellipse()
+            .geom(
+                &[
+                    (MoveTo, &["=Width*0.27", "=Height*0.34"]),
+                    (LineTo, &["=Width*0.73", "=Height*0.34"]),
+                    (LineTo, &["=Width*0.73", "=Height*0.66"]),
+                    (LineTo, &["=Width*0.27", "=Height*0.66"]),
+                    (LineTo, &["=Width*0.27", "=Height*0.34"]),
+                    (MoveTo, &["=Width*0.27", "=Height*0.66"]),
+                    (LineTo, &["=Width*0.5", "=Height*0.48"]),
+                    (LineTo, &["=Width*0.73", "=Height*0.66"]),
+                ],
+                true,
+            )
+            .sides()
+            .kw(&["mail", "correo", "envelope"])
+            .done(),
+        master("bpmn.errorEndEvent", s, "Error end event", "Evento de fin con error", "end", 0.45, 0.45)
+            .ellipse()
+            .cell(names::LINE_WEIGHT, "0.04")
+            .geom(
+                &[
+                    (MoveTo, &["=Width*0.3", "=Height*0.28"]),
+                    (LineTo, &["=Width*0.42", "=Height*0.62"]),
+                    (LineTo, &["=Width*0.56", "=Height*0.44"]),
+                    (LineTo, &["=Width*0.7", "=Height*0.74"]),
+                ],
+                true,
+            )
+            .sides()
+            .done(),
+        rounded(master("bpmn.callActivity", s, "Call activity", "Actividad de llamada", "subprocess", 1.2, 0.8), "=MIN(Width,Height)*0.12")
+            .cell(names::LINE_WEIGHT, "0.04")
+            .sides()
+            .done(),
+        master("bpmn.dataStore", s, "Data store", "Almacén de datos", "data", 0.7, 0.6)
+            .geom(
+                &[
+                    (MoveTo, &["0", "=Height*0.85"]),
+                    (LineTo, &["0", "=Height*0.15"]),
+                    (RowKind::EllipticalArcTo, &["=Width", "=Height*0.15", "=Width*0.5", "0", "0", "=Width/(Height*0.3)"]),
+                    (LineTo, &["=Width", "=Height*0.85"]),
+                    (RowKind::EllipticalArcTo, &["0", "=Height*0.85", "=Width*0.5", "=Height", "0", "=Width/(Height*0.3)"]),
+                ],
+                false,
+            )
+            .geom(
+                &[
+                    (MoveTo, &["0", "=Height*0.85"]),
+                    (RowKind::EllipticalArcTo, &["=Width", "=Height*0.85", "=Width*0.5", "=Height*0.7", "0", "=Width/(Height*0.3)"]),
+                ],
+                true,
+            )
+            .sides()
+            .kw(&["database", "base de datos"])
+            .done(),
+        master("bpmn.annotation", s, "Text annotation", "Anotación de texto", "note", 1.2, 0.6)
+            .geom(&[(MoveTo, &["0.15", "0"]), (LineTo, &["0", "0"]), (LineTo, &["0", "=Height"]), (LineTo, &["0.15", "=Height"])], true)
+            .cell(names::FILL_PATTERN, "0")
+            .cell(names::LINE_PATTERN, "1")
+            .cell(names::PARA_HORZ_ALIGN, "0")
+            .text("Anotación")
+            .done(),
+        rounded(master("bpmn.group", s, "Group", "Grupo", "group", 2.0, 1.5), "0.1")
+            .cell(names::FILL_PATTERN, "0")
+            .cell(names::LINE_PATTERN, "4")
+            .done(),
+        master("bpmn.association", s, "Association", "Asociación", "edge", 1.0, 0.0).kind(ShapeKind::Connector).cell(names::LINE_PATTERN, "3").done(),
         master("bpmn.sequenceFlow", s, "Sequence flow", "Flujo de secuencia", "edge", 1.0, 0.0)
             .kind(ShapeKind::Connector)
             .cell(names::END_ARROW, "1")
@@ -520,6 +646,51 @@ fn uml() -> Vec<Master> {
         master("uml.dependency", s, "Dependency", "Dependencia", "depends", 1.0, 0.0)
             .kind(ShapeKind::Connector)
             .cell(names::END_ARROW, "1")
+            .cell(names::LINE_PATTERN, "2")
+            .done(),
+        master("uml.enumeration", s, "Enumeration", "Enumeración", "class", 1.4, 1.1)
+            .rect()
+            .geom(&[(MoveTo, &["0", "=Height-0.5"]), (LineTo, &["=Width", "=Height-0.5"])], true)
+            .cell(names::VERTICAL_ALIGN, "0")
+            .text("«enumeration»\nEnum")
+            .sides()
+            .done(),
+        master("uml.object", s, "Object", "Objeto", "class", 1.4, 0.6).rect().text("objeto : Clase").sides().done(),
+        master("uml.node", s, "Node", "Nodo", "node", 1.4, 1.0)
+            .poly(&[(0.0, 0.0), (0.85, 0.0), (0.85, 0.85), (0.0, 0.85)], false)
+            .poly(&[(0.0, 0.85), (0.15, 1.0), (1.0, 1.0), (0.85, 0.85)], false)
+            .poly(&[(0.85, 0.0), (1.0, 0.15), (1.0, 1.0), (0.85, 0.85)], false)
+            .sides()
+            .kw(&["server", "servidor", "deployment", "despliegue"])
+            .done(),
+        master("uml.artifact", s, "Artifact", "Artefacto", "artifact", 1.2, 0.7)
+            .rect()
+            .geom(
+                &[(MoveTo, &["=Width-0.25", "=Height-0.08"]), (LineTo, &["=Width-0.25", "=Height-0.32"]), (LineTo, &["=Width-0.08", "=Height-0.32"])],
+                true,
+            )
+            .text("«artifact»\narchivo")
+            .sides()
+            .done(),
+        rounded(master("uml.action", s, "Action", "Acción", "process", 1.2, 0.6), "=MIN(Width,Height)*0.4")
+            .sides()
+            .kw(&["activity", "actividad"])
+            .done(),
+        master("uml.decision", s, "Decision / merge", "Decisión / fusión", "decision", 0.5, 0.5)
+            .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
+            .sides()
+            .done(),
+        master("uml.fork", s, "Fork / join", "Bifurcación / unión", "fork", 1.5, 0.08)
+            .rect()
+            .cell(names::FILL_FOREGND, "#000000")
+            .conns(&[(0.25, 0.0), (0.5, 0.0), (0.75, 0.0), (0.25, 1.0), (0.5, 1.0), (0.75, 1.0)])
+            .done(),
+        master("uml.activation", s, "Activation", "Activación", "activation", 0.15, 1.0).rect().cell(names::FILL_FOREGND, "#FFFFFF").sides().done(),
+        master("uml.composition", s, "Composition", "Composición", "edge", 1.0, 0.0).kind(ShapeKind::Connector).cell("BeginArrow", "7").done(),
+        master("uml.aggregation", s, "Aggregation", "Agregación", "edge", 1.0, 0.0).kind(ShapeKind::Connector).cell("BeginArrow", "6").done(),
+        master("uml.realization", s, "Realization", "Realización", "inherits", 1.0, 0.0)
+            .kind(ShapeKind::Connector)
+            .cell(names::END_ARROW, "3")
             .cell(names::LINE_PATTERN, "2")
             .done(),
         master("uml.message", s, "Message", "Mensaje", "message", 1.0, 0.0)

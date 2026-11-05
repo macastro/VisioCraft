@@ -57,6 +57,18 @@ fn home(app: &mut VisioApp, ui: &mut Ui) {
             small(ui, app, "copy", Some("Copy"), "Copy", "edit.copy", json!({}), false);
             small(ui, app, "undo", Some("Undo"), "Undo", "edit.undo", json!({}), false);
         });
+        let picked = app.session.painter.is_some();
+        let sel: Vec<u64> = app.session.selection.iter().map(|s| s.0).collect();
+        small(
+            ui,
+            app,
+            "painter",
+            Some("Format Painter"),
+            "Format Painter",
+            "format.painter",
+            if picked { json!({"ids": sel}) } else { json!({}) },
+            picked,
+        );
     });
     group(ui, "Tools", None, app, |ui, app| {
         let tool = app.canvas.tool;
@@ -106,6 +118,7 @@ fn home(app: &mut VisioApp, ui: &mut Ui) {
         });
     });
     group(ui, "Shape Styles", None, app, |ui, app| {
+        big(ui, app, "shapeEffects", "Shadow", "format.shadow", json!({}));
         menu_button(ui, app, "styles", "Quick\nStyles", true, "format.quickStyle", |ui, app| {
             for i in 1..=6 {
                 let c = app.session.doc.theme.accent.get(i - 1).cloned().unwrap_or_default();
@@ -194,7 +207,8 @@ fn insert(app: &mut VisioApp, ui: &mut Ui) {
     });
     group(ui, "Illustrations", None, app, |ui, app| {
         big(ui, app, "picture", "Picture", "ui.insertPicture", json!({}));
-        big(ui, app, "textBox", "Text\nBox", "ui.tool", json!({"tool": "text"}));
+        big(ui, app, "textBox", "Text\nBox", "insert.text", json!({}));
+        big(ui, app, "comment", "Callout", "insert.callout", json!({}));
     });
     group(ui, "Diagram Parts", None, app, |ui, app| {
         big(ui, app, "container", "Container", "container.add", json!({}));
@@ -203,6 +217,18 @@ fn insert(app: &mut VisioApp, ui: &mut Ui) {
             small(ui, app, "multiplePages", Some("List"), "List", "container.add", json!({"kind": "list"}), false);
             small(ui, app, "connector", Some("Connector"), "Connector", "ui.tool", json!({"tool": "connector"}), false);
         });
+        let sel = app.selected().map(|s| s.0);
+        big(
+            ui,
+            app,
+            "scale",
+            "Dimension",
+            "dimension.add",
+            match sel {
+                Some(id) => json!({"shape": id}),
+                None => json!({"from": [1.0, 1.0], "to": [3.0, 1.0]}),
+            },
+        );
     });
     group(ui, "Links", None, app, |ui, app| {
         big(ui, app, "link", "Link", "ui.link", json!({}));
@@ -269,6 +295,11 @@ fn design(app: &mut VisioApp, ui: &mut Ui) {
         }
     });
     group(ui, "Backgrounds", None, app, |ui, app| {
+        menu_button(ui, app, "pageBorders", "Borders &\nTitles", true, "page.title", |ui, app| {
+            mi(ui, app, "Simple", "page.title", json!({"style": "simple"}));
+            mi(ui, app, "Band", "page.title", json!({"style": "band"}));
+            mi(ui, app, "None", "page.title", json!({"style": "none"}));
+        });
         menu_button(ui, app, "background", "Background\nPage", true, "page.setBackground", |ui, app| {
             mi(ui, app, "None", "page.setBackground", json!({"background": null}));
             let bgs: Vec<(u32, String)> = app.session.doc.pages.iter().filter(|p| p.background).map(|p| (p.id, p.name.clone())).collect();
@@ -359,6 +390,7 @@ fn view(app: &mut VisioApp, ui: &mut Ui) {
         stack(ui, |ui| {
             small(ui, app, "breaks", Some("Page Breaks"), "Page Breaks", "view.pageBreaks", json!({}), v.page_breaks);
             small(ui, app, "data", Some("Shapes"), "Shapes", "ui.shapesPanel", json!({}), app.ui.shapes_panel);
+            small(ui, app, "navPane", Some("Pan & Zoom"), "Pan & Zoom", "view.panZoom", json!({}), v.pan_zoom);
         });
     });
     group(ui, "Visual Aids", None, app, |ui, app| {
@@ -399,9 +431,40 @@ fn developer(app: &mut VisioApp, ui: &mut Ui) {
         big(ui, app, "shapeSheet", "Shape\nSheet", "ui.pane", json!({"pane": "sheet"}));
         big(ui, app, "transform", "Convert to\nVisioCraft", "shape.materialize", json!({}));
     });
+    group(ui, "Masters", None, app, |ui, app| {
+        big(ui, app, "shapes", "Create\nMaster", "master.fromShape", json!({}));
+        let editing = app.session.page().is_some_and(|p| p.name.starts_with("✎ "));
+        if editing {
+            big(ui, app, "save", "Save\nMaster", "master.save", json!({}));
+        } else {
+            let master = app.selected().and_then(|id| app.session.shape(id)).and_then(|s| s.master.clone());
+            match master {
+                Some(mm) => {
+                    big(ui, app, "editor", "Edit\nMaster", "master.edit", json!({"master": mm}));
+                }
+                None => {
+                    ui.add_enabled(false, egui::Button::new(tl("Edit\nMaster")));
+                }
+            }
+        }
+    });
     group(ui, "Code", None, app, |ui, app| {
         big(ui, app, "macros", "Commands", "ui.pane", json!({"pane": "commands"}));
-        big(ui, app, "addins", "Plugins", "plugin.list", json!({}));
+        menu_button(ui, app, "addins", "Plugins", true, "plugin.list", |ui, app| {
+            let list = app
+                .session
+                .run("plugin.list", &json!({}))
+                .ok()
+                .and_then(|v| v.get("plugins").cloned())
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default();
+            for p in list {
+                let name = p.get("name").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+                mi(ui, app, &name, "plugin.run", json!({"name": name}));
+            }
+            ui.separator();
+            mi(ui, app, "Install plugin…", "ui.installPlugin", json!({}));
+        });
     });
 }
 

@@ -10,3 +10,6 @@ plan/lucid/
 *.profraw
 .cache/
 .vscode/
+
+examples/plugins/*/target/
+examples/plugins/*/Cargo.lock

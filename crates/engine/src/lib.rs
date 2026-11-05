@@ -93,6 +93,10 @@ pub struct View {
     pub presenting: Option<usize>,
     /// Followed collaborator, if any.
     pub following: Option<String>,
+    /// The active drawing tool (`pointer`, `connector`, `text`, `pen`, `highlighter`, `eraser`).
+    pub tool: String,
+    /// The pan & zoom window is shown.
+    pub pan_zoom: bool,
 }
 
 impl Default for View {
@@ -111,6 +115,8 @@ impl Default for View {
             language: "es".into(),
             presenting: None,
             following: None,
+            tool: "pointer".into(),
+            pan_zoom: false,
         }
     }
 }
@@ -143,6 +149,12 @@ pub struct Session {
     pub vetoed: BTreeSet<&'static str>,
     /// Live collaboration, when in a session.
     pub live: Option<Box<live::Live>>,
+    /// Format picked up by the format painter.
+    pub painter: Option<Vec<(String, Cell)>>,
+    /// An assistant request queued by `ai.run`, for the app's assistant to pick up.
+    pub ai_request: Option<(String, String)>,
+    /// Installed WASM plugins (name → module).
+    pub plugins: std::collections::BTreeMap<String, Vec<u8>>,
     undo: Vec<Step>,
     redo: Vec<Step>,
     tx_ops: Vec<Op>,
@@ -190,6 +202,9 @@ impl Session {
             branch: None,
             vetoed: cmd::AI_VETOED.iter().copied().collect(),
             live: None,
+            painter: None,
+            ai_request: None,
+            plugins: std::collections::BTreeMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
             tx_ops: Vec::new(),
@@ -606,3 +621,5 @@ static EMPTY_GRAPH: std::sync::LazyLock<Graph> = std::sync::LazyLock::new(Graph:
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_advanced;

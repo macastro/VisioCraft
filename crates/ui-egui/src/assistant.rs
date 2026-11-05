@@ -115,6 +115,18 @@ fn start(app: &mut VisioApp, prompt: String) {
 /// Receives the worker's events; applies its result.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn poll(app: &mut VisioApp, ctx: &egui::Context) {
+    // `ai.run` from the ribbon, the control channel or MCP.
+    if let Some((prompt, mode)) = app.session.ai_request.take()
+        && app.assistant.rx.is_none()
+    {
+        app.assistant.mode = match mode.as_str() {
+            "ask" => 0,
+            "agent" => 3,
+            _ => 2,
+        };
+        app.assistant.transcript.push(("Tú".into(), prompt.clone()));
+        start(app, prompt);
+    }
     let Some(rx) = app.assistant.rx.take() else { return };
     let mut done = false;
     while let Ok(m) = rx.try_recv() {

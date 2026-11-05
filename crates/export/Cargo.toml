@@ -10,6 +10,7 @@ description = "VisioCraft export: SVG (editable text), PDF (vector, tiled printi
 workspace = true
 
 [dependencies]
+visiocraft-units = { workspace = true }
 visiocraft-doc = { workspace = true }
 visiocraft-render = { workspace = true }
 visiocraft-text = { workspace = true }

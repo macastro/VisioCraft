@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**141 / 159** funciones (89 %).
+**169 / 169** funciones (100 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -17,18 +17,18 @@
 | Home | Paste | visio | `edit.paste` | ✅ |
 | Home | Cut | visio | `edit.cut` | ✅ |
 | Home | Copy | visio | `edit.copy` | ✅ |
-| Home | Format Painter | visio | `format.painter` | ⬜ |
+| Home | Format Painter | visio | `format.painter` | ✅ |
 | Home | Font size | visio | `format.font` | ✅ |
 | Home | Font color | visio | `format.font` | ✅ |
 | Home | Bold/Italic/Underline | visio | `format.font` | ✅ |
 | Home | Text alignment | visio | `format.font` | ✅ |
-| Home | Pointer tool | visio | `tool.pointer` | ⬜ |
-| Home | Connector tool | visio | `tool.connector` | ⬜ |
-| Home | Text tool | visio | `tool.text` | ⬜ |
+| Home | Pointer tool | visio | `tool.pointer` | ✅ |
+| Home | Connector tool | visio | `tool.connector` | ✅ |
+| Home | Text tool | visio | `tool.text` | ✅ |
 | Home | Quick styles | visio | `format.quickStyle` | ✅ |
 | Home | Fill | visio | `format.fill` | ✅ |
 | Home | Line | visio | `format.line` | ✅ |
-| Home | Effects (shadow) | visio | `format.shadow` | ⬜ |
+| Home | Effects (shadow) | visio | `format.shadow` | ✅ |
 | Home | Align | visio | `arrange.align` | ✅ |
 | Home | Position / Distribute | visio | `arrange.distribute` | ✅ |
 | Home | Bring to Front | visio | `arrange.bringToFront` | ✅ |
@@ -44,17 +44,17 @@
 | Insert | Background page | visio | `page.add` | ✅ |
 | Insert | Picture | visio | `insert.image` | ✅ |
 | Insert | Container | visio | `container.add` | ✅ |
-| Insert | Callout | visio | `insert.callout` | ⬜ |
+| Insert | Callout | visio | `insert.callout` | ✅ |
 | Insert | Connector | visio | `connector.add` | ✅ |
 | Insert | Hyperlink | visio | `shape.setLink` | ✅ |
-| Insert | Text box | visio | `insert.text` | ⬜ |
+| Insert | Text box | visio | `insert.text` | ✅ |
 | Insert | Screen tip / comment | visio | `comment.add` | ✅ |
 | Insert | Chart (data graphic) | visio | `data.addRule` | ✅ |
 | Insert | Diagram parts: Swimlane | visio | `lane.add` | ✅ |
 | Insert | Diagram parts: List | visio | `container.add` | ✅ |
-| Draw | Pen | visio | `tool.pen` | ⬜ |
-| Draw | Highlighter | visio | `tool.highlighter` | ⬜ |
-| Draw | Eraser | visio | `tool.eraser` | ⬜ |
+| Draw | Pen | visio | `tool.pen` | ✅ |
+| Draw | Highlighter | visio | `tool.highlighter` | ✅ |
+| Draw | Eraser | visio | `tool.eraser` | ✅ |
 | Draw | Ink to shapes | visio | `ink.toShapes` | ✅ |
 | Design | Page size | visio | `page.setSize` | ✅ |
 | Design | Fit page to drawing | visio | `page.autoSize` | ✅ |
@@ -62,7 +62,7 @@
 | Design | Themes | visio | `design.theme` | ✅ |
 | Design | Variants / colours | visio | `format.quickStyle` | ✅ |
 | Design | Backgrounds | visio | `page.setBackground` | ✅ |
-| Design | Borders & titles | visio | `page.title` | ⬜ |
+| Design | Borders & titles | visio | `page.title` | ✅ |
 | Design | Re-Layout Page | visio | `layout.apply` | ✅ |
 | Design | Connector style | visio | `connector.setStyle` | ✅ |
 | Design | Line jumps | visio | `view.lineJumps` | ✅ |
@@ -82,8 +82,8 @@
 | Review | Comments | visio | `comment.add` | ✅ |
 | Review | Reply to comment | visio | `comment.reply` | ✅ |
 | Review | Resolve comment | visio | `comment.resolve` | ✅ |
-| Review | Spelling | visio | `review.spelling` | ⬜ |
-| Review | Accessibility check | visio | `review.accessibility` | ⬜ |
+| Review | Spelling | visio | `review.spelling` | ✅ |
+| Review | Accessibility check | visio | `review.accessibility` | ✅ |
 | View | Zoom | visio | `view.zoom` | ✅ |
 | View | Rulers | visio | `view.rulers` | ✅ |
 | View | Grid | visio | `view.grid` | ✅ |
@@ -93,12 +93,22 @@
 | View | Snap | visio | `view.snap` | ✅ |
 | View | Glue | visio | `view.glue` | ✅ |
 | View | Presentation (frames) | miro | `present.start` | ✅ |
-| View | Pan & zoom window | visio | `view.panZoom` | ⬜ |
+| View | Pan & zoom window | visio | `view.panZoom` | ✅ |
 | Developer | Shape sheet | visio | `shape.setCell` | ✅ |
 | Developer | Evaluate formula | visio | `cell.evaluate` | ✅ |
 | Developer | Protection (GUARD) | visio | `shape.setCell` | ✅ |
-| Developer | Master editor | visio | `master.edit` | ⬜ |
-| Developer | Plugins (WASM) | visio | `plugin.run` | ⬜ |
+| Developer | Master editor | visio | `master.edit` | ✅ |
+| Developer | Plugins (WASM) | visio | `plugin.run` | ✅ |
+| Developer | ShapeSheet sections and rows | visio | `sheet.get`, `sheet.addRow`, `sheet.deleteRow` | ✅ |
+| Developer | Shape actions (right-click menu) | visio | `shape.addAction`, `shape.runAction` | ✅ |
+| Developer | Control handles | visio | `sheet.addRow` | ✅ |
+| Developer | Create master from shape | visio | `master.fromShape` | ✅ |
+| Developer | Edit master (instances inherit) | visio | `master.setCell`, `master.save` | ✅ |
+| Design | Dimension lines in drawing scale | visio | `dimension.add`, `dimension.update` | ✅ |
+| File | Export DXF | visio | `file.export` | ✅ |
+| File | Print setup (fit, scale, header/footer, range) | visio | `file.print` | ✅ |
+| Review | Alt text | visio | `shape.altText` | ✅ |
+| Review | Keyboard navigation of shapes | visio | `select.next` | ✅ |
 | Shapes | Shape search | visio | `stencil.list` | ✅ |
 | Shapes | Flowchart stencil | visio | `shape.add` | ✅ |
 | Shapes | BPMN stencil | visio | `shape.add` | ✅ |
@@ -152,12 +162,12 @@
 | Lucid | ER from SQL | lucid | `er.fromSql` | ✅ |
 | Lucid | Org chart from CSV | lucid | `org.fromCsv` | ✅ |
 | Lucid | Revision history | lucid | `history.list` | ✅ |
-| Lucid | Text to diagram (AI) | lucid | `ai.run` | ⬜ |
+| Lucid | Text to diagram (AI) | lucid | `ai.run` | ✅ |
 | Lucid | draw.io import | lucid | `file.open` | ✅ |
 | Collab | Live collaboration | miro | `collab.start`, `collab.join` | ✅ |
 | Collab | Invite link | miro | `collab.invite` | ✅ |
 | Collab | Presence | miro | `collab.presence` | ✅ |
-| AI | Assistant (BYOK) | lucid | `ai.run` | ⬜ |
+| AI | Assistant (BYOK) | lucid | `ai.run` | ✅ |
 | AI | Proposal preview | lucid | `ai.propose`, `ai.apply`, `ai.discard` | ✅ |
 | AI | Graph tools | lucid | `diagram.summary`, `graph.view`, `query.shapes` | ✅ |
 | Print | Tiled printing | visio | `file.print` | ✅ |
