@@ -122,3 +122,52 @@ fn fifty_shapes_with_mouse_and_keyboard() {
     assert!(app.session.selection.len() >= 50);
     frame(&ctx, &mut app, vec![key(egui::Key::Z, Modifiers::COMMAND)]);
 }
+
+/// Two windows: one shares live, the other joins with the owner token; edits flow both ways
+/// and remote cursors show up as overlays.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn live_share_and_join() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").ok().and_then(|l| l.local_addr().ok()).map(|a| a.port()).unwrap_or(17991);
+    let ctx = egui::Context::default();
+    let mut a = VisioApp::default();
+    a.run("shape.add", serde_json::json!({"master": "flow.process", "text": "Hola"})).unwrap();
+    a.run("collab.start", serde_json::json!({"port": port, "room": "t"})).unwrap();
+    crate::live::poll(&mut a, &ctx);
+    let token = a.live.token.clone();
+    assert!(!token.is_empty());
+    let mut b = VisioApp::default();
+    b.run("collab.join", serde_json::json!({"url": format!("ws://127.0.0.1:{port}"), "room": "t", "token": token, "name": "B"})).unwrap();
+    let count = |s: &VisioApp| s.session.page().map(|p| p.shapes.len()).unwrap_or(0);
+    let mut ok = false;
+    for _ in 0..100 {
+        crate::live::poll(&mut a, &ctx);
+        crate::live::poll(&mut b, &ctx);
+        if count(&b) == 1 {
+            ok = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(ok, "B received the shared drawing");
+    b.run("shape.add", serde_json::json!({"master": "flow.decision", "x": 3.0, "y": 3.0})).unwrap();
+    b.canvas.cursor = Some(visiocraft_engine::doc::kurbo::Point::new(2.0, 2.0));
+    let mut ok = false;
+    for _ in 0..100 {
+        crate::live::poll(&mut b, &ctx);
+        crate::live::poll(&mut a, &ctx);
+        if count(&a) == 2 && !crate::live::overlays(&a).is_empty() {
+            ok = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        ok,
+        "A: {} shapes, {} overlays, status {:?}, peers {:?}",
+        count(&a),
+        crate::live::overlays(&a).len(),
+        a.session.live.as_ref().map(|l| l.status.clone()),
+        a.session.live.as_ref().map(|l| l.peers.clone())
+    );
+}

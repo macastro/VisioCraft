@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**136 / 159** funciones (86 %).
+**141 / 159** funciones (89 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@
 | Whiteboard | Mentions | miro | `comment.add` | ✅ |
 | Whiteboard | Templates (retro, brainstorm, journey, 2x2) | miro | `file.new` | ✅ |
 | Whiteboard | Cluster notes | miro | `board.cluster` | ✅ |
-| Whiteboard | Cursors & follow | miro | `collab.follow` | ⬜ |
+| Whiteboard | Cursors & follow | miro | `collab.follow` | ✅ |
 | Whiteboard | Convert board to diagram | miro | `board.toDiagram` | ✅ |
 | Lucid | Conditional formatting | lucid | `data.addRule` | ✅ |
 | Lucid | Smart containers | lucid | `container.add` | ✅ |
@@ -151,12 +151,12 @@
 | Lucid | Diagram as code round trip | lucid | `code.export` | ✅ |
 | Lucid | ER from SQL | lucid | `er.fromSql` | ✅ |
 | Lucid | Org chart from CSV | lucid | `org.fromCsv` | ✅ |
-| Lucid | Revision history | lucid | `history.list` | ⬜ |
+| Lucid | Revision history | lucid | `history.list` | ✅ |
 | Lucid | Text to diagram (AI) | lucid | `ai.run` | ⬜ |
 | Lucid | draw.io import | lucid | `file.open` | ✅ |
-| Collab | Live collaboration | miro | `collab.start`, `collab.join` | ⬜ |
-| Collab | Invite link | miro | `collab.invite` | ⬜ |
-| Collab | Presence | miro | `collab.presence` | ⬜ |
+| Collab | Live collaboration | miro | `collab.start`, `collab.join` | ✅ |
+| Collab | Invite link | miro | `collab.invite` | ✅ |
+| Collab | Presence | miro | `collab.presence` | ✅ |
 | AI | Assistant (BYOK) | lucid | `ai.run` | ⬜ |
 | AI | Proposal preview | lucid | `ai.propose`, `ai.apply`, `ai.discard` | ✅ |
 | AI | Graph tools | lucid | `diagram.summary`, `graph.view`, `query.shapes` | ✅ |

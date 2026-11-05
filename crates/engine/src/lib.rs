@@ -15,6 +15,7 @@
 pub mod catalog;
 pub mod cmd;
 pub mod corpus;
+pub mod live;
 pub mod registry;
 mod route;
 pub mod sample;
@@ -140,6 +141,8 @@ pub struct Session {
     pub branch: Option<Branch>,
     /// Commands the assistant may not run.
     pub vetoed: BTreeSet<&'static str>,
+    /// Live collaboration, when in a session.
+    pub live: Option<Box<live::Live>>,
     undo: Vec<Step>,
     redo: Vec<Step>,
     tx_ops: Vec<Op>,
@@ -186,6 +189,7 @@ impl Session {
             clipboard: Vec::new(),
             branch: None,
             vetoed: cmd::AI_VETOED.iter().copied().collect(),
+            live: None,
             undo: Vec::new(),
             redo: Vec::new(),
             tx_ops: Vec::new(),

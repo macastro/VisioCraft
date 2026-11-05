@@ -108,7 +108,7 @@ pub struct Canvas {
     drag: Drag,
     drag_now: Point,
     scene: Scene,
-    scene_key: Option<(u32, usize, u64, Option<ShapeId>, bool, String)>,
+    scene_key: Option<(u32, usize, u64, Option<ShapeId>, bool, String, u64)>,
     version: u64,
     tiles: Tiles,
     textures: HashMap<(i64, i64), TextureHandle>,
@@ -214,6 +214,7 @@ fn refresh_scene(app: &mut VisioApp) {
         editing,
         app.session.view.line_jumps,
         app.session.doc.theme.name.clone(),
+        app.session.live.as_ref().map(|l| l.client.seq.wrapping_add(l.client.pending.len() as u64)).unwrap_or(0),
     );
     if app.canvas.scene_key.as_ref() == Some(&key) {
         return;

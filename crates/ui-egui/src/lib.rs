@@ -16,6 +16,7 @@ pub mod headless;
 pub mod i18n;
 pub mod icons;
 mod icons_diagram;
+pub mod live;
 pub mod panes;
 mod panes_more;
 pub mod ribbon;
@@ -40,6 +41,7 @@ pub enum Pane {
     Data,
     Assistant,
     Commands,
+    Live,
 }
 
 impl Pane {
@@ -54,6 +56,7 @@ impl Pane {
             "data" => Pane::Data,
             "assistant" => Pane::Assistant,
             "commands" => Pane::Commands,
+            "live" => Pane::Live,
             _ => return None,
         })
     }
@@ -122,6 +125,7 @@ pub struct VisioApp {
     pub canvas: Canvas,
     pub panes: panes::PaneState,
     pub assistant: assistant::State,
+    pub live: live::State,
     #[cfg(not(target_arch = "wasm32"))]
     pub control: Option<control::Server>,
     fonts_set: bool,
@@ -141,6 +145,7 @@ impl VisioApp {
             canvas: Canvas::default(),
             panes: panes::PaneState::default(),
             assistant: assistant::State::default(),
+            live: live::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
             fonts_set: false,
@@ -276,6 +281,7 @@ impl VisioApp {
         #[cfg(not(target_arch = "wasm32"))]
         control::poll(self, &ctx);
         assistant::poll(self, &ctx);
+        live::poll(self, &ctx);
         self.canvas.overlays = visiocraft_engine::cmd::ai::preview_outlines(&self.session)
             .into_iter()
             .map(|(r, kind)| {
@@ -293,6 +299,7 @@ impl VisioApp {
                 (pts, c, label.to_string())
             })
             .collect();
+        self.canvas.overlays.extend(live::overlays(self));
         if self.session.view.presenting.is_some() {
             panes::presentation_bar(self, ui);
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_gray(30))).show(ui, |ui| canvas::show(self, ui));

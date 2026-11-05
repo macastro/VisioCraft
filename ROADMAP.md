@@ -15,7 +15,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F6 — Pizarra | ✅ notas, marcos, lápiz/marcador/borrador y tinta a formas, tarjetas, etiquetas, mapas mentales, votación, temporizador, presentación por marcos, comentarios con menciones/reacciones/respuestas, agrupar notas, pizarra → diagrama, plantillas |
 | F7 — Datos | ✅ CSV/XLSX con tipos, vinculación fila↔forma, actualización desde archivo, gráficos de datos y formato condicional, organigrama desde CSV, ER desde SQL DDL, flujograma desde tabla con carriles |
 | F8 — Asistente | ✅ 13 proveedores BYOK, 3 formatos, agente con herramientas de grafo, modos con vista previa en rama, 429 reanudable, coste, *streaming*, acciones rápidas, CLI `ai`, banco `ai-eval` de 40 tareas (métricas con modelos reales pendientes de claves) |
-| F9 — Colaboración en vivo | ⏳ |
+| F9 — Colaboración en vivo | ✅ `collab-net` (salas WebSocket, roles propietario/editor/comentarista/lector, enlaces de invitación, presencia con cursores y selecciones, seguir, historial y restauración), `visiocraft-server` autoalojado, panel «Sesión en vivo» en Revisar |
 | F10 — Visio avanzado | ⏳ |
 | F11 — Distribución | ⏳ |
 
@@ -77,3 +77,15 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   `ai.apply`, `ai.discard`) con contornos en el lienzo, panel en la UI (hilo de trabajo con copia
   del dibujo), CLI `ai providers|key|models|run|eval`, banco de 40 tareas con verificadores
   estructurales. Ver `docs/assistant.md`.
+- **F9** — colaboración: `collab::diff_ops` (de un documento a otro, con prueba de propiedad),
+  `Wire` (protocolo JSON), `Role::allows`; crate `collab-net` con `Hub` sin red (salas, tokens por
+  rol persistidos, servidor de orden por sala, presencia, historial, restaurar = nueva tanda con el
+  *diff*) y transporte `tungstenite` (servidor y `Connection`), `visiocraft-server --room --doc
+  --data`. En el motor (sin red): `Session::live`, comandos `collab.join/start/leave/status/
+  invite/presence/follow` y `history.list/restore` que solo encolan mensajes; `collab_flush` y
+  `collab_receive` reconcilian con `collab::Client`; carriles de ids por colaborador (bloques de
+  2²⁴, caben en 32 bits para VSDX) para que las altas concurrentes no choquen. UI: transporte por
+  cuadro, «Compartir en vivo» aloja un servidor en el propio proceso, cursores y selecciones
+  remotas, seguir a alguien desplaza la vista. Pruebas: hub (roles, presencia, historial,
+  restaurar), WebSocket real, tres sesiones del motor que convergen (con lector rechazado,
+  restauración, seguir, invitaciones) y dos ventanas por localhost.

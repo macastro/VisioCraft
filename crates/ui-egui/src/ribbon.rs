@@ -341,6 +341,11 @@ fn review(app: &mut VisioApp, ui: &mut Ui) {
         big(ui, app, "accessibility", "Check\nAccessibility", "review.accessibility", json!({}));
         big(ui, app, "checkErrors", "Spelling", "review.spelling", json!({}));
     });
+    group(ui, "Collaborate", None, app, |ui, app| {
+        big(ui, app, "share", "Share\nLive", "ui.pane", json!({"pane": "live"}));
+        big(ui, app, "user", "People", "ui.pane", json!({"pane": "live"}));
+        big(ui, app, "replay", "Version\nHistory", "ui.pane", json!({"pane": "live"}));
+    });
 }
 
 fn view(app: &mut VisioApp, ui: &mut Ui) {

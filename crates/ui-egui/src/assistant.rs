@@ -51,6 +51,7 @@ pub struct State {
     rx: Option<std::sync::mpsc::Receiver<Msg>>,
     #[cfg(not(target_arch = "wasm32"))]
     stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     started_at: usize,
     last_prompt: String,
 }

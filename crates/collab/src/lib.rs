@@ -468,3 +468,202 @@ impl UserUndo {
 
 #[cfg(test)]
 mod tests;
+
+/// The operations that turn `from` into `to` (pages, shapes, cells, text, glue, z-order, document
+/// parts). Used to restore a revision as an ordinary, undoable, shareable change.
+pub fn diff_ops(from: &Document, to: &Document) -> Vec<Op> {
+    let mut ops = Vec::new();
+    for part in
+        [DocPart::Meta, DocPart::Theme, DocPart::Styles, DocPart::Masters, DocPart::Data, DocPart::DataRules, DocPart::Comments, DocPart::Board]
+    {
+        let (a, b) = (doc_part(from, part), doc_part(to, part));
+        if a != b {
+            ops.push(Op::SetDoc { part, value: b });
+        }
+    }
+    for p in &from.pages {
+        if to.page(p.id).is_none() {
+            ops.push(Op::RemovePage { id: p.id });
+        }
+    }
+    for (index, tp) in to.pages.iter().enumerate() {
+        let Some(fp) = from.page(tp.id) else {
+            let mut empty = tp.clone();
+            empty.shapes = Default::default();
+            empty.z = Default::default();
+            ops.push(Op::AddPage { index, page: Box::new(empty) });
+            let fresh = Page { shapes: Default::default(), z: Default::default(), ..tp.clone() };
+            page_diff(&fresh, tp, &mut ops);
+            continue;
+        };
+        let mut a = fp.clone();
+        a.shapes = Default::default();
+        a.z = Default::default();
+        let mut b = tp.clone();
+        b.shapes = Default::default();
+        b.z = Default::default();
+        if a != b {
+            ops.push(Op::SetPage { page: Box::new(tp.clone()) });
+        }
+        page_diff(fp, tp, &mut ops);
+    }
+    ops
+}
+
+fn page_diff(fp: &Page, tp: &Page, ops: &mut Vec<Op>) {
+    let page = tp.id;
+    for id in fp.shapes.keys() {
+        if !tp.shapes.contains_key(id) && fp.shape(*id).is_some_and(|s| s.parent.is_none_or(|p| tp.shapes.contains_key(&p))) {
+            ops.push(Op::RemoveShape { page, id: *id });
+        }
+    }
+    // Parents before children.
+    let mut added: Vec<&Shape> = tp.shapes.values().filter(|s| !fp.shapes.contains_key(&s.id)).collect();
+    added.sort_by_key(|s| {
+        let mut d = 0;
+        let mut cur = s.parent;
+        while let Some(p) = cur {
+            d += 1;
+            cur = tp.shape(p).and_then(|x| x.parent);
+            if d > 64 {
+                break;
+            }
+        }
+        d
+    });
+    for s in added {
+        let mut c = s.clone();
+        c.computed.clear();
+        ops.push(Op::AddShape { page, shape: Box::new(c) });
+    }
+    for (id, t) in tp.shapes.iter() {
+        let Some(f) = fp.shape(*id) else { continue };
+        let mut cells: Vec<(String, Option<Cell>)> = Vec::new();
+        for (n, c) in t.cells.iter() {
+            if f.cells.get(n) != Some(c) {
+                cells.push((n.clone(), Some(c.clone())));
+            }
+        }
+        for n in f.cells.keys() {
+            if !t.cells.contains_key(n) {
+                cells.push((n.clone(), None));
+            }
+        }
+        if !cells.is_empty() {
+            ops.push(Op::SetCells { page, id: *id, cells });
+        }
+        let mut fa = f.clone();
+        let mut ta = t.clone();
+        fa.cells = Default::default();
+        ta.cells = Default::default();
+        fa.computed = Default::default();
+        ta.computed = Default::default();
+        if fa != ta {
+            ops.push(Op::SetShape { page, shape: Box::new(ta) });
+        }
+    }
+    if fp.z != tp.z {
+        ops.push(Op::Reorder { page, z: tp.z.iter().copied().collect() });
+    }
+}
+
+/// Messages between collaborators and the server (JSON over WebSocket).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "camelCase")]
+pub enum Wire {
+    /// Client → server: join a room with an invite token.
+    Hello {
+        room: String,
+        token: String,
+        name: String,
+    },
+    /// Server → client: welcome, the room's state and your role.
+    Welcome {
+        client: String,
+        role: Role,
+        seq: u64,
+        doc: Box<Document>,
+    },
+    /// Client → server: a batch of local operations.
+    Ops {
+        local: u64,
+        ops: Vec<Op>,
+    },
+    /// Server → everyone: an ordered batch.
+    Stamped(Stamped),
+    /// Presence: pointer, page, selection, visible area.
+    Presence(Presence),
+    /// Server → client: everyone in the room.
+    Peers {
+        peers: Vec<Presence>,
+    },
+    /// Client → server: an invite link for a role (owners only).
+    Invite {
+        role: Role,
+    },
+    InviteLink {
+        token: String,
+        role: Role,
+    },
+    /// Client → server: the revision list; server → client: revisions.
+    History,
+    Revisions {
+        revisions: Vec<Revision>,
+    },
+    /// Client → server: bring the room back to a revision (as a new batch).
+    Restore {
+        seq: u64,
+    },
+    /// Server → client: something was refused.
+    Refused {
+        reason: String,
+    },
+    /// Client → server: send me the whole document (after a conflict).
+    Snapshot,
+}
+
+/// A collaborator's permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Role {
+    Owner,
+    Editor,
+    Commenter,
+    Viewer,
+}
+
+impl Role {
+    /// Whether this role may send these operations.
+    pub fn allows(self, ops: &[Op]) -> bool {
+        match self {
+            Role::Owner | Role::Editor => true,
+            Role::Commenter => ops.iter().all(|o| matches!(o, Op::SetDoc { part: DocPart::Comments, .. })),
+            Role::Viewer => false,
+        }
+    }
+}
+
+/// Where a collaborator is.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+pub struct Presence {
+    pub client: String,
+    pub name: String,
+    pub color: String,
+    pub page: u32,
+    #[serde(default)]
+    pub cursor: Option<(f64, f64)>,
+    #[serde(default)]
+    pub selection: Vec<ShapeId>,
+    /// Visible page area (x0, y0, x1, y1), for "follow".
+    #[serde(default)]
+    pub view: Option<[f64; 4]>,
+}
+
+/// A revision in the room's history.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Revision {
+    pub seq: u64,
+    pub client: String,
+    pub ops: usize,
+    pub time: f64,
+}

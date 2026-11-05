@@ -35,8 +35,15 @@ pub const TABLE: &[(&str, Option<u8>)] = &[
 ];
 
 /// Same-layer edges allowed: earlier entries may be used by later ones.
-pub const INTRA: &[&[&str]] =
-    &[&["doc", "text"], &["cells", "graph", "autolayout"], &["pathops", "graph"], &["render", "formats"], &["ai", "ui-egui"], &["ai", "mcp"]];
+pub const INTRA: &[&[&str]] = &[
+    &["doc", "text"],
+    &["cells", "graph", "autolayout"],
+    &["pathops", "graph"],
+    &["render", "formats"],
+    &["ai", "ui-egui"],
+    &["ai", "mcp"],
+    &["collab-net", "ui-egui"],
+];
 
 pub const UI_CRATES: &[&str] = &["egui", "eframe", "winit", "egui_kittest", "rfd", "arboard"];
 pub const NET_CRATES: &[&str] = &["ureq", "tungstenite", "reqwest", "hyper", "tokio"];

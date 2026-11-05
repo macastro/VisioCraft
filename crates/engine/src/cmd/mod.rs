@@ -10,6 +10,7 @@ pub mod ai;
 pub mod arrange;
 pub mod board;
 pub mod code;
+pub mod collab;
 pub mod connector;
 pub mod data;
 pub mod edit;
@@ -40,6 +41,8 @@ pub const AI_VETOED: &[&str] = &[
     "collab.start",
     "collab.join",
     "collab.leave",
+    "collab.invite",
+    "history.restore",
     "prefs.set",
     "ai.apply",
     "ai.discard",
@@ -90,5 +93,6 @@ pub fn registry() -> Registry {
     board::register(&mut r);
     data::register(&mut r);
     ai::register(&mut r);
+    collab::register(&mut r);
     r
 }

@@ -268,6 +268,7 @@ pub fn register(r: &mut Registry) {
                 s.doc.data.iter().filter(|d| p.source.as_ref().is_none_or(|n| d.name.eq_ignore_ascii_case(n))).map(|d| d.name.clone()).collect();
             let mut all = s.doc.data.clone();
             for d in all.iter_mut().filter(|d| names.contains(&d.name)) {
+                let _ = &d; // the web build has no files to re-read
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(path) = d.origin.clone()
                     && let Ok(fresh) =

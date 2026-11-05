@@ -92,3 +92,18 @@ fn ops_carry_inputs_not_results() {
     assert!(json["cell"].get("value").is_none());
     let _ = CellValue::Num(0.0);
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    /// `diff_ops(a, b)` applied to `a` gives `b`.
+    #[test]
+    fn diff_reaches_the_target(a in proptest::collection::vec(op_strategy(), 0..15), b in proptest::collection::vec(op_strategy(), 0..15)) {
+        let mut da = Document::new();
+        for (k, id, v) in a { let _ = apply(&mut da, &to_op(k, id, v)); }
+        let mut db = da.clone();
+        for (k, id, v) in b { let _ = apply(&mut db, &to_op(k, id, v)); }
+        let mut x = da.clone();
+        replay(&mut x, &diff_ops(&da, &db)).unwrap();
+        prop_assert_eq!(serde_json::to_value(&x.pages).unwrap(), serde_json::to_value(&db.pages).unwrap());
+    }
+}
