@@ -20,7 +20,7 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 quick-xml = { workspace = true }
 zip = { workspace = true }
-calamine = { workspace = true }
+calamine = { workspace = true, features = [] }
 base64 = "0.22"
 flate2 = "1"
 visiocraft-units = { workspace = true }

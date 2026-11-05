@@ -163,7 +163,7 @@ fn parity_floor() {
     assert!(done >= PARITY_FLOOR, "parity fell to {done}/{total}");
 }
 
-pub const PARITY_FLOOR: usize = 123;
+pub const PARITY_FLOOR: usize = 135;
 
 #[test]
 fn auto_connect_lanes_change_and_subprocess() {
@@ -357,4 +357,101 @@ fn workshop_on_the_whiteboard() {
     let back = Session::with_document(visiocraft_formats::vsdx::read(&bytes).unwrap());
     let votes: usize = back.doc.pages[0].shapes.values().filter_map(|x| x.board.as_ref()).map(|b| b.votes.len()).sum();
     assert_eq!(votes, 4);
+}
+
+/// F7's data scenarios: link, rules, refresh from file, XLSX, org chart, ER from SQL, Data
+/// Visualizer with lanes.
+#[test]
+fn data_scenarios() {
+    let mut s = Session::new();
+    let a = ids_of(&s.run("shape.add", &json!({"master": "net.server", "x": 2, "y": 6, "text": "web-01"})).unwrap());
+    let b = ids_of(&s.run("shape.add", &json!({"master": "net.server", "x": 5, "y": 6, "text": "db-01"})).unwrap());
+    s.run("data.import", &json!({"name": "inventario", "csv": "nombre,cpu,estado\nweb-01,85,activo\ndb-01,30,mantenimiento\n", "key": "nombre"}))
+        .unwrap();
+    let r = s.run("data.link", &json!({"source": "inventario"})).unwrap();
+    assert_eq!(r["linked"], 2);
+    assert_eq!(s.value(ShapeId(a), "Prop.cpu").num(), 85.0);
+    s.run("data.addRule", &json!({"source": "inventario", "column": "cpu", "kind": "color", "op": ">", "value": "80", "arg": "#E64B3C"})).unwrap();
+    s.run("data.addRule", &json!({"source": "inventario", "column": "cpu", "kind": "bar", "arg": "100"})).unwrap();
+    assert_eq!(s.value(ShapeId(a), "FillForegnd").text(), "#E64B3C");
+    assert_ne!(s.value(ShapeId(b), "FillForegnd").text(), "#E64B3C");
+    assert!(s.shape(ShapeId(a)).unwrap().text.as_deref().unwrap().contains("█"));
+    // Refresh from a file that changed.
+    let dir = std::env::temp_dir().join(format!("vc-data-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inv.csv");
+    std::fs::write(&path, "nombre,cpu,estado\nweb-01,20,activo\ndb-01,95,activo\n").unwrap();
+    s.run("data.import", &json!({"name": "inventario", "path": path.to_string_lossy(), "key": "nombre"})).unwrap();
+    s.run("data.refresh", &json!({"source": "inventario"})).unwrap();
+    assert_eq!(s.value(ShapeId(b), "Prop.cpu").num(), 95.0);
+    assert_eq!(s.value(ShapeId(b), "FillForegnd").text(), "#E64B3C");
+    // XLSX (a minimal workbook written by hand).
+    let xlsx = minimal_xlsx(&[&["id", "valor"], &["1", "10"], &["2", "20"]]);
+    let x = s.run("data.import", &json!({"name": "hoja", "xlsx_base64": base64_encode(&xlsx)})).unwrap();
+    assert_eq!(x["rows"], 2);
+    // Org chart.
+    let mut s = Session::new();
+    let o = s.run("org.fromCsv", &json!({"csv": "nombre,cargo,jefe\nAna,Dirección,\nLuis,TI,Ana\nMarta,Finanzas,Ana\nIván,Soporte,Luis\n"})).unwrap();
+    assert_eq!((o["positions"].as_u64(), o["links"].as_u64()), (Some(4), Some(3)));
+    let ana = s.page().unwrap().shapes.values().find(|x| s.doc.text(x).starts_with("Ana")).unwrap().id;
+    let ivan = s.page().unwrap().shapes.values().find(|x| s.doc.text(x).starts_with("Iván")).unwrap().id;
+    assert!(s.num(ana, "PinY") > s.num(ivan, "PinY"), "managers above their reports");
+    assert!(s.run("diagram.validate", &json!({})).unwrap()["issues"].as_array().unwrap().is_empty());
+    // ER from SQL.
+    let mut s = Session::new();
+    let e = s.run("er.fromSql", &json!({"sql": "CREATE TABLE cliente (id INT PRIMARY KEY, nombre TEXT); CREATE TABLE pedido (id INT PRIMARY KEY, cliente_id INT REFERENCES cliente(id));"})).unwrap();
+    assert_eq!((e["tables"].as_u64(), e["relationships"].as_u64()), (Some(2), Some(1)));
+    assert_eq!(s.run("code.export", &json!({"lang": "mermaid"})).unwrap()["kind"], "er");
+    // Data Visualizer with lanes.
+    let mut s = Session::new();
+    let f = s.run("data.toFlowchart", &json!({"csv": "id,paso,siguiente,tipo,carril\n1,Pedido,2,start,Cliente\n2,¿Stock?,3:sí|4:no,decision,Ventas\n3,Enviar,5,process,Almacén\n4,Avisar,5,process,Ventas\n5,Fin,,end,Cliente\n"})).unwrap();
+    assert_eq!((f["steps"].as_u64(), f["links"].as_u64(), f["lanes"].as_u64()), (Some(5), Some(5), Some(3)));
+    let g = s.graph().clone();
+    assert!(g.edges.values().any(|e| e.text == "sí"));
+    // Every step sits in its lane.
+    for n in g.nodes.values() {
+        let lane = n.container.expect("in a lane");
+        let lb = &g.containers[&lane];
+        assert_eq!(lb.kind, "swimlane");
+    }
+}
+
+fn base64_encode(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+fn minimal_xlsx(rows: &[&[&str]]) -> Vec<u8> {
+    use std::io::Write;
+    let mut sheet = String::from(
+        r#"<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+    );
+    for (ri, r) in rows.iter().enumerate() {
+        sheet.push_str(&format!("<row r=\"{}\">", ri + 1));
+        for (ci, v) in r.iter().enumerate() {
+            let cref = format!("{}{}", (b'A' + ci as u8) as char, ri + 1);
+            if v.parse::<f64>().is_ok() {
+                sheet.push_str(&format!("<c r=\"{cref}\"><v>{v}</v></c>"));
+            } else {
+                sheet.push_str(&format!("<c r=\"{cref}\" t=\"inlineStr\"><is><t>{v}</t></is></c>"));
+            }
+        }
+        sheet.push_str("</row>");
+    }
+    sheet.push_str("</sheetData></worksheet>");
+    let parts = [
+        ("[Content_Types].xml", r#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#.to_string()),
+        ("_rels/.rels", r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#.to_string()),
+        ("xl/workbook.xml", r#"<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Hoja1" sheetId="1" r:id="rId1"/></sheets></workbook>"#.to_string()),
+        ("xl/_rels/workbook.xml.rels", r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#.to_string()),
+        ("xl/worksheets/sheet1.xml", sheet),
+    ];
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let mut z = zip::ZipWriter::new(&mut buf);
+    for (k, v) in parts {
+        z.start_file(k, zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(v.as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    buf.into_inner()
 }

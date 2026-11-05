@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**123 / 159** funciones (77 %).
+**135 / 159** funciones (85 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -49,7 +49,7 @@
 | Insert | Hyperlink | visio | `shape.setLink` | ✅ |
 | Insert | Text box | visio | `insert.text` | ⬜ |
 | Insert | Screen tip / comment | visio | `comment.add` | ✅ |
-| Insert | Chart (data graphic) | visio | `data.addRule` | ⬜ |
+| Insert | Chart (data graphic) | visio | `data.addRule` | ✅ |
 | Insert | Diagram parts: Swimlane | visio | `lane.add` | ✅ |
 | Insert | Diagram parts: List | visio | `container.add` | ✅ |
 | Draw | Pen | visio | `tool.pen` | ⬜ |
@@ -67,15 +67,15 @@
 | Design | Connector style | visio | `connector.setStyle` | ✅ |
 | Design | Line jumps | visio | `view.lineJumps` | ✅ |
 | Design | Reroute connectors | visio | `connector.reroute` | ✅ |
-| Data | Link data to shapes | visio | `data.link` | ⬜ |
-| Data | Import CSV | visio | `data.import` | ⬜ |
-| Data | Import Excel | visio | `data.import` | ⬜ |
-| Data | Refresh data | visio | `data.refresh` | ⬜ |
-| Data | Data graphics | visio | `data.addRule` | ⬜ |
+| Data | Link data to shapes | visio | `data.link` | ✅ |
+| Data | Import CSV | visio | `data.import` | ✅ |
+| Data | Import Excel | visio | `data.import` | ✅ |
+| Data | Refresh data | visio | `data.refresh` | ✅ |
+| Data | Data graphics | visio | `data.addRule` | ✅ |
 | Data | Shape data | visio | `shape.setData` | ✅ |
-| Data | Org chart from data | visio | `org.fromCsv` | ⬜ |
-| Data | Data Visualizer (table to flowchart) | visio | `data.toFlowchart` | ⬜ |
-| Data | Reverse-engineer database (SQL to ER) | visio | `er.fromSql` | ⬜ |
+| Data | Org chart from data | visio | `org.fromCsv` | ✅ |
+| Data | Data Visualizer (table to flowchart) | visio | `data.toFlowchart` | ✅ |
+| Data | Reverse-engineer database (SQL to ER) | visio | `er.fromSql` | ✅ |
 | Process | Check diagram | visio | `diagram.validate` | ✅ |
 | Process | Subprocess | visio | `process.subprocess` | ✅ |
 | Process | Import/export diagram code | lucid | `code.import`, `code.export` | ✅ |
@@ -144,13 +144,13 @@
 | Whiteboard | Cluster notes | miro | `board.cluster` | ✅ |
 | Whiteboard | Cursors & follow | miro | `collab.follow` | ⬜ |
 | Whiteboard | Convert board to diagram | miro | `board.toDiagram` | ✅ |
-| Lucid | Conditional formatting | lucid | `data.addRule` | ⬜ |
+| Lucid | Conditional formatting | lucid | `data.addRule` | ✅ |
 | Lucid | Smart containers | lucid | `container.add` | ✅ |
 | Lucid | Mermaid import | lucid | `code.import` | ✅ |
 | Lucid | PlantUML import | lucid | `code.import` | ✅ |
 | Lucid | Diagram as code round trip | lucid | `code.export` | ✅ |
-| Lucid | ER from SQL | lucid | `er.fromSql` | ⬜ |
-| Lucid | Org chart from CSV | lucid | `org.fromCsv` | ⬜ |
+| Lucid | ER from SQL | lucid | `er.fromSql` | ✅ |
+| Lucid | Org chart from CSV | lucid | `org.fromCsv` | ✅ |
 | Lucid | Revision history | lucid | `history.list` | ⬜ |
 | Lucid | Text to diagram (AI) | lucid | `ai.run` | ⬜ |
 | Lucid | draw.io import | lucid | `file.open` | ✅ |

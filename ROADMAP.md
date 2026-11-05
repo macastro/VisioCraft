@@ -13,7 +13,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F4 — Inteligencia de diagramas | ✅ conexión automática (flechas al pasar el ratón), carriles, cambiar forma, subprocesos, diseño dinámico; diseño automático, contenedores, listas, saltos de línea, validación (de F2/F3) |
 | F5 — Interoperabilidad | ✅ VSDX lectura/escritura con conservación, VDX, draw.io, SVG, PDF/PNG, Mermaid/PlantUML/DOT de ida y vuelta, corpus 10/10, *fuzzing* |
 | F6 — Pizarra | ✅ notas, marcos, lápiz/marcador/borrador y tinta a formas, tarjetas, etiquetas, mapas mentales, votación, temporizador, presentación por marcos, comentarios con menciones/reacciones/respuestas, agrupar notas, pizarra → diagrama, plantillas |
-| F7 — Datos | ⏳ |
+| F7 — Datos | ✅ CSV/XLSX con tipos, vinculación fila↔forma, actualización desde archivo, gráficos de datos y formato condicional, organigrama desde CSV, ER desde SQL DDL, flujograma desde tabla con carriles |
 | F8 — Asistente | ⏳ |
 | F9 — Colaboración en vivo | ⏳ |
 | F10 — Visio avanzado | ⏳ |
@@ -64,3 +64,9 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   barra de estado, votar con un clic, marcadores de comentarios. Criterio de salida: prueba que
   guioniza un taller completo (lluvia de ideas → agrupar → votar → comentar → presentar →
   flujograma → tinta), que además sobrevive a la ida y vuelta por VSDX.
+- **F7** — datos: `data.import` (CSV con detección de separador y comillas, XLSX vía calamine,
+  inferencia de tipos), `data.link` (por texto o por campo), `data.refresh` (relee el archivo de
+  origen), `data.addRule` (color, texto, barra, icono con condiciones), `org.fromCsv`,
+  `er.fromSql` (CREATE TABLE, PK, FK en línea, `CONSTRAINT`, `ALTER TABLE`), `data.toFlowchart`
+  (Data Visualizer con carriles y etiquetas de rama). Prueba `data_scenarios` cubre todo, con una
+  XLSX construida a mano.

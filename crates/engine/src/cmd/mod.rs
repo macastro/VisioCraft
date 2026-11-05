@@ -10,6 +10,7 @@ pub mod arrange;
 pub mod board;
 pub mod code;
 pub mod connector;
+pub mod data;
 pub mod edit;
 pub mod file;
 pub mod format;
@@ -86,5 +87,6 @@ pub fn registry() -> Registry {
     code::register(&mut r);
     insert::register(&mut r);
     board::register(&mut r);
+    data::register(&mut r);
     r
 }
