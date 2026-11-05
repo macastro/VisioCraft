@@ -1,0 +1,18 @@
+[package]
+name = "visiocraft-cells"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft reactive cell engine: formula grammar with units, bytecode, dependency graph, incremental recalculation"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-doc = { workspace = true }
+visiocraft-units = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

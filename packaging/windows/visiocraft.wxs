@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  VisioCraft MSI (WiX Toolset v4+). Built by `cargo xtask dist windows`, which passes
+  -d Version=… -d BinDir=… -d IconFile=… . Per-machine install, Start-menu shortcut,
+  .vcraft association (default), "Open with VisioCraft" for .vsdx/.vdx (never takes over Visio's).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="VisioCraft" Manufacturer="VisioCraft" Version="$(var.Version)" Language="1034"
+           UpgradeCode="6F6B0E44-3A57-4B7D-9C63-7C1E2B9A5D11" Scope="perMachine">
+    <SummaryInformation Description="VisioCraft — diagramas técnicos, pizarra y datos" />
+    <MajorUpgrade DowngradeErrorMessage="Ya hay instalada una versión más nueva de VisioCraft." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="VisioCraftIcon" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="VisioCraftIcon" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="VisioCraft">
+        <Component Id="AppExe" Guid="*">
+          <File Id="VisioCraftExe" Source="$(var.BinDir)\visiocraft.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="CliExe" Guid="*">
+          <File Id="VisioCraftCliExe" Source="$(var.BinDir)\visiocraft-cli.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="ServerExe" Guid="*">
+          <File Id="VisioCraftServerExe" Source="$(var.BinDir)\visiocraft-server.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="Licenses" Guid="*">
+          <File Id="LicenseMit" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
+          <File Id="LicenseApache" Source="$(var.BinDir)\LICENSE-APACHE" />
+        </Component>
+        <Component Id="Associations" Guid="*">
+          <RegistryValue Root="HKLM" Key="Software\VisioCraft" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+          <!-- .vcraft: VisioCraft's own format. -->
+          <RegistryValue Root="HKLM" Key="Software\Classes\.vcraft" Type="string" Value="VisioCraft.Drawing" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.vcraft" Name="Content Type" Type="string" Value="application/x-visiocraft" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\VisioCraft.Drawing" Type="string" Value="Dibujo de VisioCraft" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\VisioCraft.Drawing\DefaultIcon" Type="string" Value="[INSTALLFOLDER]visiocraft.exe,0" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\VisioCraft.Drawing\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]visiocraft.exe&quot; &quot;%1&quot;" />
+          <!-- .vsdx / .vdx: offered in "Open with", without replacing the current default. -->
+          <RegistryValue Root="HKLM" Key="Software\Classes\VisioCraft.Visio" Type="string" Value="Dibujo de Visio (VisioCraft)" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\VisioCraft.Visio\DefaultIcon" Type="string" Value="[INSTALLFOLDER]visiocraft.exe,0" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\VisioCraft.Visio\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]visiocraft.exe&quot; &quot;%1&quot;" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.vsdx\OpenWithProgids" Name="VisioCraft.Visio" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\.vdx\OpenWithProgids" Name="VisioCraft.Visio" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\visiocraft.exe\SupportedTypes" Name=".vcraft" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\visiocraft.exe\SupportedTypes" Name=".vsdx" Type="string" Value="" />
+          <RegistryValue Root="HKLM" Key="Software\Classes\Applications\visiocraft.exe\SupportedTypes" Name=".vdx" Type="string" Value="" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut Id="VisioCraftShortcut" Name="VisioCraft" Description="Diagramas técnicos, pizarra y datos"
+                  Target="[INSTALLFOLDER]visiocraft.exe" WorkingDirectory="INSTALLFOLDER" Icon="VisioCraftIcon" />
+        <RegistryValue Root="HKCU" Key="Software\VisioCraft" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="VisioCraft" Level="1">
+      <ComponentRef Id="AppExe" />
+      <ComponentRef Id="CliExe" />
+      <ComponentRef Id="ServerExe" />
+      <ComponentRef Id="Licenses" />
+      <ComponentRef Id="Associations" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

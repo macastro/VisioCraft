@@ -1,0 +1,27 @@
+[package]
+name = "visiocraft-ui-egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft egui front end: WordCraft's ribbon with diagram tabs, shapes panel, canvas, panes, control channel"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-doc = { workspace = true }
+visiocraft-engine = { workspace = true }
+visiocraft-render = { workspace = true }
+visiocraft-autolayout = { workspace = true }
+visiocraft-text = { workspace = true }
+visiocraft-ai = { workspace = true }
+visiocraft-collab-net = { workspace = true }
+egui = { workspace = true }
+eframe = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tiny-skia = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rfd = "0.17"

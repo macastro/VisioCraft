@@ -1,0 +1,22 @@
+[package]
+name = "visiocraft-collab-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft live collaboration over WebSocket: rooms, roles and invite links, presence, ordering, revision history"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-doc = { workspace = true }
+visiocraft-collab = { workspace = true }
+visiocraft-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tungstenite = { workspace = true }
+
+[dev-dependencies]
+visiocraft-engine = { workspace = true }

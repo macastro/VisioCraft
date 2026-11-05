@@ -1,0 +1,18 @@
+[package]
+name = "visiocraft-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft export: SVG (editable text), PDF (vector, tiled printing), PNG — all from the render scene"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-units = { workspace = true }
+visiocraft-cells = { workspace = true }
+visiocraft-doc = { workspace = true }
+visiocraft-render = { workspace = true }
+visiocraft-text = { workspace = true }
+base64 = "0.22"

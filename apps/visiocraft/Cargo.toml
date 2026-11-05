@@ -1,0 +1,17 @@
+[package]
+name = "visiocraft"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft desktop app"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-engine = { workspace = true }
+visiocraft-ui-egui = { workspace = true }
+visiocraft-export = { workspace = true }
+eframe = { workspace = true, features = ["accesskit"] }
+serde_json = { workspace = true }

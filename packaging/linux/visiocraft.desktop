@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=VisioCraft
+GenericName=Diagram editor
+GenericName[es]=Editor de diagramas
+Comment=Technical diagrams, whiteboards and data-connected diagrams
+Comment[es]=Diagramas técnicos, pizarra colaborativa y diagramas conectados a datos
+Exec=visiocraft %F
+Icon=visiocraft
+Terminal=false
+Categories=Graphics;VectorGraphics;Office;Development;
+MimeType=application/x-visiocraft;application/vnd.ms-visio.drawing.main+xml;application/vnd.visio;application/vnd.jgraph.mxfile;
+Keywords=diagram;flowchart;BPMN;UML;whiteboard;visio;vsdx;diagrama;flujograma;pizarra;
+StartupWMClass=visiocraft
