@@ -230,6 +230,9 @@ pub struct Shape {
     /// VSDX XML this shape carried that VisioCraft doesn't model: written back verbatim (§1.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preserved_xml: Option<String>,
+    /// VSDX shape attributes (Master, MasterShape, styles, UniqueID…) written back verbatim.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preserved_attrs: Vec<(String, String)>,
     /// Formula results (filled by the `cells` engine; not saved).
     #[serde(skip)]
     pub computed: OrdMap<String, CellValue>,

@@ -7,10 +7,12 @@ use serde_json::{Value, json};
 use crate::registry::Registry;
 
 pub mod arrange;
+pub mod code;
 pub mod connector;
 pub mod edit;
 pub mod file;
 pub mod format;
+pub mod insert;
 pub mod io;
 pub mod layer;
 pub mod layout;
@@ -80,5 +82,7 @@ pub fn registry() -> Registry {
     query::register(&mut r);
     view::register(&mut r);
     smart::register(&mut r);
+    code::register(&mut r);
+    insert::register(&mut r);
     r
 }

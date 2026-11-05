@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**98 / 159** funciones (62 %).
+**104 / 159** funciones (65 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@
 | Home | Change shape | visio | `shape.change` | ✅ |
 | Insert | New page | visio | `page.add` | ✅ |
 | Insert | Background page | visio | `page.add` | ✅ |
-| Insert | Picture | visio | `insert.image` | ⬜ |
+| Insert | Picture | visio | `insert.image` | ✅ |
 | Insert | Container | visio | `container.add` | ✅ |
 | Insert | Callout | visio | `insert.callout` | ⬜ |
 | Insert | Connector | visio | `connector.add` | ✅ |
@@ -78,7 +78,7 @@
 | Data | Reverse-engineer database (SQL to ER) | visio | `er.fromSql` | ⬜ |
 | Process | Check diagram | visio | `diagram.validate` | ✅ |
 | Process | Subprocess | visio | `process.subprocess` | ✅ |
-| Process | Import/export diagram code | lucid | `code.import`, `code.export` | ⬜ |
+| Process | Import/export diagram code | lucid | `code.import`, `code.export` | ✅ |
 | Review | Comments | visio | `comment.add` | ⬜ |
 | Review | Reply to comment | visio | `comment.reply` | ⬜ |
 | Review | Resolve comment | visio | `comment.resolve` | ⬜ |
@@ -107,7 +107,7 @@
 | Shapes | Network stencil | visio | `shape.add` | ✅ |
 | Shapes | Floor plan stencil | visio | `shape.add` | ✅ |
 | Shapes | Electrical stencil | visio | `shape.add` | ✅ |
-| Shapes | Import user stencil (SVG) | visio | `stencil.importSvg` | ⬜ |
+| Shapes | Import user stencil (SVG) | visio | `stencil.importSvg` | ✅ |
 | Shapes | Edit text | visio | `shape.setText` | ✅ |
 | Shapes | Rotate | visio | `shape.rotate` | ✅ |
 | Shapes | Flip | visio | `shape.flip` | ✅ |
@@ -146,9 +146,9 @@
 | Whiteboard | Convert board to diagram | miro | `board.toDiagram` | ⬜ |
 | Lucid | Conditional formatting | lucid | `data.addRule` | ⬜ |
 | Lucid | Smart containers | lucid | `container.add` | ✅ |
-| Lucid | Mermaid import | lucid | `code.import` | ⬜ |
-| Lucid | PlantUML import | lucid | `code.import` | ⬜ |
-| Lucid | Diagram as code round trip | lucid | `code.export` | ⬜ |
+| Lucid | Mermaid import | lucid | `code.import` | ✅ |
+| Lucid | PlantUML import | lucid | `code.import` | ✅ |
+| Lucid | Diagram as code round trip | lucid | `code.export` | ✅ |
 | Lucid | ER from SQL | lucid | `er.fromSql` | ⬜ |
 | Lucid | Org chart from CSV | lucid | `org.fromCsv` | ⬜ |
 | Lucid | Revision history | lucid | `history.list` | ⬜ |

@@ -163,7 +163,7 @@ fn parity_floor() {
     assert!(done >= PARITY_FLOOR, "parity fell to {done}/{total}");
 }
 
-pub const PARITY_FLOOR: usize = 92;
+pub const PARITY_FLOOR: usize = 104;
 
 #[test]
 fn auto_connect_lanes_change_and_subprocess() {
@@ -188,4 +188,96 @@ fn auto_connect_lanes_change_and_subprocess() {
     assert_eq!(s.doc.pages.len(), pages + 1);
     let sub = ShapeId(r["id"].as_u64().unwrap());
     assert!(s.graph().edges.values().any(|e| e.to == sub), "the connector now ends at the subprocess");
+}
+
+/// The VSDX corpus: every scenario keeps its structure and looks the same after a round trip.
+#[test]
+fn vsdx_corpus_round_trips() {
+    for o in corpus::run(false) {
+        assert!(o.structure_ok, "{}: structure changed", o.name);
+        assert!(o.pixel_diff <= corpus::PIXEL_THRESHOLD, "{}: {:.2} % of pixels differ", o.name, o.pixel_diff * 100.0);
+    }
+}
+
+/// What VisioCraft doesn't understand survives open → save: unknown parts byte for byte, unknown
+/// sections, and formulas it can't evaluate (with their last value).
+#[test]
+fn vsdx_preserves_the_unknown() {
+    use std::io::{Read, Write};
+    let doc = sample::sample();
+    let bytes = visiocraft_formats::vsdx::write(&Session::with_document(doc).doc).unwrap();
+    // Inject: a custom part, an unknown section and an unsupported formula.
+    let mut zin = zip_read(&bytes);
+    let custom = b"<custom xmlns=\"urn:x\"><keep me=\"1\"/></custom>".to_vec();
+    zin.insert("visio/extra/custom.xml".into(), custom.clone());
+    let page = String::from_utf8(zin.get("visio/pages/page1.xml").unwrap().clone()).unwrap();
+    let page = page.replacen("<Text>Inicio</Text>", "<Section N=\"Actions\"><Row N=\"Go\"><Cell N=\"Action\" V=\"0\" F=\"GOTOPAGE(&quot;x&quot;)\"/></Row></Section><Cell N=\"Misc1\" V=\"7\" F=\"SETATREF(Width)\"/><Text>Inicio</Text>", 1);
+    zin.insert("visio/pages/page1.xml".into(), page.into_bytes());
+    let ct = String::from_utf8(zin.get("[Content_Types].xml").unwrap().clone()).unwrap();
+    zin.insert(
+        "[Content_Types].xml".into(),
+        ct.replace("</Types>", "<Override PartName=\"/visio/extra/custom.xml\" ContentType=\"application/x-custom+xml\"/></Types>").into_bytes(),
+    );
+    let injected = zip_write(&zin);
+    // Open → save.
+    let d = visiocraft_formats::vsdx::read(&injected).unwrap();
+    let s = Session::with_document(d);
+    let saved = visiocraft_formats::vsdx::write(&s.doc).unwrap();
+    let out = zip_read(&saved);
+    assert_eq!(out.get("visio/extra/custom.xml"), Some(&custom), "unknown part kept byte for byte");
+    assert!(String::from_utf8_lossy(out.get("[Content_Types].xml").unwrap()).contains("application/x-custom+xml"));
+    let page = String::from_utf8_lossy(out.get("visio/pages/page1.xml").unwrap()).to_string();
+    assert!(page.contains("N=\"Actions\"") && page.contains("GOTOPAGE"), "unknown section kept");
+    assert!(page.contains("F=\"SETATREF(Width)\"") && page.contains("N=\"Misc1\" V=\"7\""), "unsupported formula kept with its value");
+    // The shape with it is flagged.
+    assert!(s.doc.pages[0].shapes.values().any(|x| x.has_unsupported()));
+    let _ = (std::io::empty().read(&mut [0u8; 0]), std::io::sink().write(b""));
+}
+
+fn zip_read(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = std::collections::BTreeMap::new();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).unwrap();
+        let mut b = Vec::new();
+        f.read_to_end(&mut b).unwrap();
+        out.insert(f.name().unwrap().to_string(), b);
+    }
+    out
+}
+
+fn zip_write(parts: &std::collections::BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+    use std::io::Write;
+    let mut buf = std::io::Cursor::new(Vec::new());
+    let mut z = zip::ZipWriter::new(&mut buf);
+    for (k, v) in parts {
+        z.start_file(k.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(v).unwrap();
+    }
+    z.finish().unwrap();
+    buf.into_inner()
+}
+
+/// Diagrams as code both ways: import Mermaid, move shapes, export — the code follows.
+#[test]
+fn diagrams_as_code_round_trip() {
+    let mut s = Session::new();
+    let r = s
+        .run(
+            "code.import",
+            &json!({"lang": "mermaid", "code": "flowchart TD\n A([Inicio]) --> B{¿Ok?}\n B -->|Sí| C[Fin]\n B -->|No| A\n", "replace": true}),
+        )
+        .unwrap();
+    assert_eq!(r["nodes"], 3);
+    let g = s.graph().clone();
+    assert_eq!(g.edges.len(), 3);
+    assert!(g.edges.values().all(|e| s.shape(e.id).unwrap().geometry.is_some()), "connectors routed");
+    let code = s.run("code.export", &json!({"lang": "mermaid"})).unwrap()["code"].as_str().unwrap().to_string();
+    assert!(code.contains("{¿Ok?}") && code.contains("|Sí|") && code.contains("([Inicio])"), "{code}");
+    let dot = s.run("code.export", &json!({"lang": "dot"})).unwrap()["code"].as_str().unwrap().to_string();
+    assert!(dot.contains("shape=diamond"));
+    let puml = s.run("code.export", &json!({"lang": "plantuml"})).unwrap();
+    assert!(puml["code"].as_str().unwrap().starts_with("@startuml"));
+    s.run("edit.undo", &json!({})).ok();
 }

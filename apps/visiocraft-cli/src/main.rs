@@ -13,6 +13,14 @@
 //! ```
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+/// `println!` that never panics when stdout is closed (e.g. piped into `head`).
+macro_rules! say {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stdout(), $($t)*);
+    }};
+}
+
 mod bench;
 
 use std::io::{BufRead, Write};
@@ -71,11 +79,11 @@ fn root() -> std::path::PathBuf {
 fn parity(args: &[String]) -> Result<(), String> {
     let s = Session::new();
     let (done, total) = catalog::score(&s.registry);
-    println!("parity: {done}/{total} ({:.0} %)", done as f64 * 100.0 / total.max(1) as f64);
+    say!("parity: {done}/{total} ({:.0} %)", done as f64 * 100.0 / total.max(1) as f64);
     if has(args, "--write") {
         let path = root().join("docs/parity-checklist.md");
         std::fs::write(&path, catalog::checklist(&s.registry)).map_err(|e| e.to_string())?;
-        println!("wrote {}", path.display());
+        say!("wrote {}", path.display());
     }
     if has(args, "--check") {
         let floor_src = std::fs::read_to_string(root().join("crates/engine/src/tests.rs")).unwrap_or_default();
@@ -122,7 +130,7 @@ fn run_cmds(args: &[String]) -> Result<(), String> {
             let (id, p) = parse_cmd(c)?;
             let v = s.run(&id, &p).map_err(|e| format!("{id}: {e}"))?;
             if has(args, "--print") {
-                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+                say!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             }
             i += 2;
         } else {
@@ -133,6 +141,27 @@ fn run_cmds(args: &[String]) -> Result<(), String> {
         save(&mut s, &out)?;
     }
     Ok(())
+}
+
+fn corpus(subset: bool) -> Result<(), String> {
+    let results = visiocraft_engine::corpus::run(subset);
+    let mut bad = Vec::new();
+    for o in &results {
+        let ok = o.structure_ok && o.pixel_diff <= visiocraft_engine::corpus::PIXEL_THRESHOLD;
+        say!(
+            "{:<26} {:>8} bytes  structure {}  pixels {:>6.3} %  {}",
+            o.name,
+            o.bytes,
+            if o.structure_ok { "ok" } else { "DIFF" },
+            o.pixel_diff * 100.0,
+            if ok { "ok" } else { "FAIL" }
+        );
+        if !ok {
+            bad.push(o.name);
+        }
+    }
+    say!("vsdx corpus: {}/{} scenarios round-trip", results.len() - bad.len(), results.len());
+    if bad.is_empty() { Ok(()) } else { Err(format!("failing: {}", bad.join(", "))) }
 }
 
 fn real_main() -> Result<(), String> {
@@ -171,27 +200,47 @@ fn real_main() -> Result<(), String> {
                 p["direction"] = json!(d);
             }
             let r = s.run("layout.apply", &p).map_err(|e| e.to_string())?;
-            println!("{r}");
+            say!("{r}");
             save(&mut s, &arg_value(&args, "--out").ok_or("--out is required")?)
         }
         "run" => run_cmds(&args),
         "commands" => {
-            println!("{}", serde_json::to_string_pretty(&Session::new().registry.describe()).unwrap_or_default());
+            say!("{}", serde_json::to_string_pretty(&Session::new().registry.describe()).unwrap_or_default());
             Ok(())
         }
         "info" => {
             let i = pos.first().ok_or("usage: info <in>")?;
             let mut s = open(i)?;
             let v = s.run("diagram.summary", &json!({})).map_err(|e| e.to_string())?;
-            println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+            say!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
             Ok(())
         }
         "parity" => parity(&args),
         "mcp" => mcp(),
         "bench" => bench::run(has(&args, "--fast")),
+        "corpus" => corpus(has(&args, "--subset")),
+        "visual-diff" => {
+            let (Some(a), Some(b)) = (pos.first(), pos.get(1)) else { return Err("usage: visual-diff a.png b.png".into()) };
+            let (a, b) = (std::fs::read(a).map_err(|e| e.to_string())?, std::fs::read(b).map_err(|e| e.to_string())?);
+            let d = visiocraft_engine::corpus::pixel_diff(&a, &b).ok_or("not PNG files")?;
+            say!("{:.3} % of pixels differ", d * 100.0);
+            if d > visiocraft_engine::corpus::PIXEL_THRESHOLD { Err("over the threshold".into()) } else { Ok(()) }
+        }
+        "fuzz" => {
+            let n: usize = pos.first().and_then(|x| x.parse().ok()).unwrap_or(2000);
+            let mut seeds = visiocraft_formats::fuzz::text_seeds();
+            for (_, d) in visiocraft_engine::corpus::scenarios().into_iter().take(3) {
+                if let Ok(b) = visiocraft_formats::vsdx::write(&d) {
+                    seeds.push(("vsdx", b));
+                }
+            }
+            let ran = visiocraft_formats::fuzz::run(&seeds, n, 0xC0FFEE);
+            say!("fuzz: {ran} inputs, no panics");
+            Ok(())
+        }
         "graph-bench" => bench::graph_bench(),
         "" | "help" | "--help" | "-h" => {
-            println!("visiocraft-cli <convert|layout|run|commands|info|parity|mcp|bench|graph-bench> …");
+            say!("visiocraft-cli <convert|layout|run|commands|info|parity|mcp|bench|graph-bench> …");
             Ok(())
         }
         other => Err(format!("unknown subcommand `{other}`")),
@@ -202,7 +251,7 @@ fn main() -> ExitCode {
     match real_main() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e}");
+            esay!("error: {e}");
             ExitCode::FAILURE
         }
     }

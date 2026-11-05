@@ -230,6 +230,12 @@ impl Tiles {
     }
 }
 
+/// Decodes a PNG to (width, height, premultiplied RGBA).
+pub fn decode_png(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let pm = Pixmap::decode_png(png).ok()?;
+    Some((pm.width(), pm.height(), pm.data().to_vec()))
+}
+
 /// PNG bytes of a pixmap.
 pub fn encode_png(pm: &Pixmap) -> Option<Vec<u8>> {
     pm.encode_png().ok()

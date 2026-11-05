@@ -779,4 +779,5 @@ pub const STENCILS: &[(&str, &str, &str)] = &[
     ("floorplan", "Floor plan", "Planos"),
     ("electrical", "Electrical (IEC)", "Eléctrico (IEC)"),
     ("whiteboard", "Whiteboard", "Pizarra"),
+    ("user", "My shapes", "Mis formas"),
 ];

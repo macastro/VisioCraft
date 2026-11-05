@@ -18,7 +18,7 @@ fn report(b: &[Budget]) -> Result<(), String> {
     let mut failed = Vec::new();
     for x in b {
         let ok = x.ms <= x.limit;
-        println!("{:<44} {:>9.1} ms  (budget {:>7.0} ms) {}", x.name, x.ms, x.limit, if ok { "ok" } else { "OVER" });
+        say!("{:<44} {:>9.1} ms  (budget {:>7.0} ms) {}", x.name, x.ms, x.limit, if ok { "ok" } else { "OVER" });
         if !ok {
             failed.push(x.name);
         }
@@ -60,7 +60,7 @@ pub fn run(fast: bool) -> Result<(), String> {
     let mut out = Vec::new();
     // Cells: full recalc of n notes, then one change.
     let (mut d, build) = time(|| board(n));
-    eprintln!("(building the {n}-note board took {build:.0} ms)");
+    esay!("(building the {n}-note board took {build:.0} ms)");
     let mut r = Recalc::new();
     let (_, full) = time(|| r.full(&mut d, 1));
     out.push(Budget {
@@ -69,7 +69,7 @@ pub fn run(fast: bool) -> Result<(), String> {
         limit: if fast { 200.0 } else { 1000.0 },
     });
     if let Some(mb) = rss_mb() {
-        println!("{:<44} {:>9.0} MB  (budget {:>7.0} MB) {}", "memory with the board loaded", mb, 300.0, if mb <= 300.0 { "ok" } else { "OVER" });
+        say!("{:<44} {:>9.0} MB  (budget {:>7.0} MB) {}", "memory with the board loaded", mb, 300.0, if mb <= 300.0 { "ok" } else { "OVER" });
         if mb > 300.0 {
             return Err("memory over budget".into());
         }
@@ -140,12 +140,12 @@ pub fn graph_bench() -> Result<(), String> {
         n(8),
         vec![(1, 2), (2, 3), (3, 4), (4, 2), (4, 5), (5, 6), (6, 7), (7, 8), (8, 5)].into_iter().map(|(a, b)| LEdge { from: a, to: b }).collect(),
     ));
-    println!("{:<18} {:>10} {:>10} {:>9}", "graph", "crossings", "overlaps", "length");
+    say!("{:<18} {:>10} {:>10} {:>9}", "graph", "crossings", "overlaps", "length");
     let mut bad = Vec::new();
     for (name, nodes, edges) in &graphs {
         let pos = layout(nodes, edges, Algo::Layered, &Options::default());
         let m = metrics(nodes, edges, &pos);
-        println!("{name:<18} {:>10} {:>10} {:>9.1}", m.crossings, m.overlaps, m.total_length);
+        say!("{name:<18} {:>10} {:>10} {:>9.1}", m.crossings, m.overlaps, m.total_length);
         // These graphs are planar in layered form: any crossing or overlap is a regression.
         if m.overlaps > 0 || (m.crossings > 0 && *name != "loop-back") {
             bad.push(*name);

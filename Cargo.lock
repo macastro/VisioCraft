@@ -2904,6 +2904,7 @@ dependencies = [
  "visiocraft-render",
  "visiocraft-text",
  "visiocraft-units",
+ "zip",
 ]
 
 [[package]]
@@ -2922,14 +2923,18 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "calamine",
+ "flate2",
  "proptest",
  "quick-xml 0.42.0",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "visiocraft-autolayout",
  "visiocraft-cells",
  "visiocraft-doc",
  "visiocraft-graph",
+ "visiocraft-text",
+ "visiocraft-units",
  "zip",
 ]
 

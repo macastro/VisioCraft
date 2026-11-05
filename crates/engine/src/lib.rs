@@ -14,6 +14,7 @@
 
 pub mod catalog;
 pub mod cmd;
+pub mod corpus;
 pub mod registry;
 mod route;
 pub mod sample;
