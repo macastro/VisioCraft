@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**104 / 159** funciones (65 %).
+**123 / 159** funciones (77 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -48,14 +48,14 @@
 | Insert | Connector | visio | `connector.add` | ✅ |
 | Insert | Hyperlink | visio | `shape.setLink` | ✅ |
 | Insert | Text box | visio | `insert.text` | ⬜ |
-| Insert | Screen tip / comment | visio | `comment.add` | ⬜ |
+| Insert | Screen tip / comment | visio | `comment.add` | ✅ |
 | Insert | Chart (data graphic) | visio | `data.addRule` | ⬜ |
 | Insert | Diagram parts: Swimlane | visio | `lane.add` | ✅ |
 | Insert | Diagram parts: List | visio | `container.add` | ✅ |
 | Draw | Pen | visio | `tool.pen` | ⬜ |
 | Draw | Highlighter | visio | `tool.highlighter` | ⬜ |
 | Draw | Eraser | visio | `tool.eraser` | ⬜ |
-| Draw | Ink to shapes | visio | `ink.toShapes` | ⬜ |
+| Draw | Ink to shapes | visio | `ink.toShapes` | ✅ |
 | Design | Page size | visio | `page.setSize` | ✅ |
 | Design | Fit page to drawing | visio | `page.autoSize` | ✅ |
 | Design | Drawing scale | visio | `page.setScale` | ✅ |
@@ -79,9 +79,9 @@
 | Process | Check diagram | visio | `diagram.validate` | ✅ |
 | Process | Subprocess | visio | `process.subprocess` | ✅ |
 | Process | Import/export diagram code | lucid | `code.import`, `code.export` | ✅ |
-| Review | Comments | visio | `comment.add` | ⬜ |
-| Review | Reply to comment | visio | `comment.reply` | ⬜ |
-| Review | Resolve comment | visio | `comment.resolve` | ⬜ |
+| Review | Comments | visio | `comment.add` | ✅ |
+| Review | Reply to comment | visio | `comment.reply` | ✅ |
+| Review | Resolve comment | visio | `comment.resolve` | ✅ |
 | Review | Spelling | visio | `review.spelling` | ⬜ |
 | Review | Accessibility check | visio | `review.accessibility` | ⬜ |
 | View | Zoom | visio | `view.zoom` | ✅ |
@@ -92,7 +92,7 @@
 | View | Connection points | visio | `view.connectionPoints` | ✅ |
 | View | Snap | visio | `view.snap` | ✅ |
 | View | Glue | visio | `view.glue` | ✅ |
-| View | Presentation (frames) | miro | `present.start` | ⬜ |
+| View | Presentation (frames) | miro | `present.start` | ✅ |
 | View | Pan & zoom window | visio | `view.panZoom` | ⬜ |
 | Developer | Shape sheet | visio | `shape.setCell` | ✅ |
 | Developer | Evaluate formula | visio | `cell.evaluate` | ✅ |
@@ -128,22 +128,22 @@
 | Edit | Undo | visio | `edit.undo` | ✅ |
 | Edit | Redo | visio | `edit.redo` | ✅ |
 | Edit | Select all | visio | `select.all` | ✅ |
-| Whiteboard | Sticky notes | miro | `sticky.add` | ⬜ |
+| Whiteboard | Sticky notes | miro | `sticky.add` | ✅ |
 | Whiteboard | Sticky note colours | miro | `format.fill` | ✅ |
-| Whiteboard | Frames | miro | `frame.add` | ⬜ |
-| Whiteboard | Present by frames | miro | `present.start` | ⬜ |
-| Whiteboard | Pen / marker | miro | `ink.add` | ⬜ |
-| Whiteboard | Mind map add topic | miro | `mindmap.addTopic` | ⬜ |
-| Whiteboard | Cards (Kanban) | miro | `board.setCard` | ⬜ |
-| Whiteboard | Tags | miro | `board.tag` | ⬜ |
-| Whiteboard | Voting | miro | `vote.start`, `vote.cast` | ⬜ |
-| Whiteboard | Timer | miro | `timer.start` | ⬜ |
-| Whiteboard | Reactions | miro | `comment.react` | ⬜ |
-| Whiteboard | Mentions | miro | `comment.add` | ⬜ |
+| Whiteboard | Frames | miro | `frame.add` | ✅ |
+| Whiteboard | Present by frames | miro | `present.start` | ✅ |
+| Whiteboard | Pen / marker | miro | `ink.add` | ✅ |
+| Whiteboard | Mind map add topic | miro | `mindmap.addTopic` | ✅ |
+| Whiteboard | Cards (Kanban) | miro | `board.setCard` | ✅ |
+| Whiteboard | Tags | miro | `board.tag` | ✅ |
+| Whiteboard | Voting | miro | `vote.start`, `vote.cast` | ✅ |
+| Whiteboard | Timer | miro | `timer.start` | ✅ |
+| Whiteboard | Reactions | miro | `comment.react` | ✅ |
+| Whiteboard | Mentions | miro | `comment.add` | ✅ |
 | Whiteboard | Templates (retro, brainstorm, journey, 2x2) | miro | `file.new` | ✅ |
-| Whiteboard | Cluster notes | miro | `board.cluster` | ⬜ |
+| Whiteboard | Cluster notes | miro | `board.cluster` | ✅ |
 | Whiteboard | Cursors & follow | miro | `collab.follow` | ⬜ |
-| Whiteboard | Convert board to diagram | miro | `board.toDiagram` | ⬜ |
+| Whiteboard | Convert board to diagram | miro | `board.toDiagram` | ✅ |
 | Lucid | Conditional formatting | lucid | `data.addRule` | ⬜ |
 | Lucid | Smart containers | lucid | `container.add` | ✅ |
 | Lucid | Mermaid import | lucid | `code.import` | ✅ |

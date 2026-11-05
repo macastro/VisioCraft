@@ -116,6 +116,7 @@ pub struct Canvas {
     rect: Rect,
     /// Overlays drawn by other parts (AI preview, remote cursors): page polylines and a colour.
     pub overlays: Vec<(Vec<Point>, Color32, String)>,
+    presented: Option<usize>,
 }
 
 impl Default for Canvas {
@@ -138,6 +139,7 @@ impl Default for Canvas {
             tex_key: (0, 0),
             rect: Rect::NOTHING,
             overlays: Vec::new(),
+            presented: None,
         }
     }
 }
@@ -177,7 +179,7 @@ impl Canvas {
         let f = scale / self.scale;
         self.zoom_by(f);
     }
-    fn fit(&mut self, r: PRect) {
+    pub fn fit(&mut self, r: PRect) {
         if self.rect.width() < 10.0 || r.width() <= 0.0 {
             return;
         }
@@ -493,6 +495,20 @@ fn paint_overlays(app: &VisioApp, ui: &Ui, t: &Tokens) {
         }
         _ => {}
     }
+    // Comment markers at the top-right of their shapes.
+    for cm in app.session.doc.comments.iter().filter(|x| x.page == app.session.page && !x.resolved) {
+        let at = match cm.shape.and_then(|id| page.shape(id)) {
+            Some(s) => {
+                let b = shape_bounds(doc, page, s);
+                Point::new(b.x1, b.y1)
+            }
+            None => Point::new(cm.at.0, cm.at.1),
+        };
+        let q = c.to_screen(at) + vec2(4.0, -4.0);
+        let r = Rect::from_center_size(q, vec2(16.0, 13.0));
+        painter.rect_filled(r, 3.0, Color32::from_rgb(0xF2, 0xC8, 0x11));
+        painter.text(r.center(), egui::Align2::CENTER_CENTER, format!("{}", 1 + cm.replies.len()), egui::FontId::proportional(9.0), Color32::BLACK);
+    }
     for (pts, col, label) in &c.overlays {
         let line: Vec<Pos2> = pts.iter().map(|p| c.to_screen(*p)).collect();
         if let Some(first) = line.first() {
@@ -651,6 +667,14 @@ fn press(app: &mut VisioApp, p: Point, shift: bool) {
             }
         }
         Tool::Text | Tool::Sticky => {}
+        Tool::Pointer
+            if app.session.doc.board.voting
+                && hit.is_some_and(|h| page.shape(h).is_some_and(|x| matches!(x.kind, ShapeKind::Sticky | ShapeKind::Card))) =>
+        {
+            if let Some(h) = hit {
+                let _ = app.run("vote.cast", json!({"id": h.0}));
+            }
+        }
         Tool::Pointer => match hit {
             Some(h) => {
                 // Clicking inside a container's member picks the member (topmost hit).
@@ -850,6 +874,15 @@ fn keyboard(app: &mut VisioApp, ui: &Ui) {
             egui::Event::Key { key, pressed: true, modifiers, .. } => {
                 let cmd = modifiers.command || modifiers.ctrl;
                 let sel = ids_json(&app.session.selection);
+                if app.session.view.presenting.is_some() {
+                    let _ = match key {
+                        egui::Key::ArrowRight | egui::Key::Space | egui::Key::PageDown => app.run("present.next", json!({})),
+                        egui::Key::ArrowLeft | egui::Key::PageUp => app.run("present.prev", json!({})),
+                        egui::Key::Escape => app.run("present.stop", json!({})),
+                        _ => Ok(json!({})),
+                    };
+                    continue;
+                }
                 let r = match (key, cmd, modifiers.shift) {
                     (egui::Key::Delete | egui::Key::Backspace, false, _) if !sel.is_empty() => app.run("shape.delete", json!({})),
                     (egui::Key::Z, true, false) => app.run("edit.undo", json!({})),
@@ -914,6 +947,17 @@ pub fn show(app: &mut VisioApp, ui: &mut Ui) {
         if let Some(r) = r {
             app.canvas.fit(r);
         }
+    }
+    if let Some(i) = app.session.view.presenting
+        && app.canvas.presented != Some(i)
+    {
+        app.canvas.presented = Some(i);
+        if let Some((_, r)) = visiocraft_engine::cmd::board::frames(&app.session).get(i) {
+            app.canvas.fit(*r);
+        }
+    }
+    if app.session.view.presenting.is_none() {
+        app.canvas.presented = None;
     }
     if app.canvas.want_focus {
         resp.request_focus();

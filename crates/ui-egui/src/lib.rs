@@ -272,6 +272,11 @@ impl VisioApp {
         ctx.set_visuals(if self.ui.dark { egui::Visuals::dark() } else { egui::Visuals::light() });
         #[cfg(not(target_arch = "wasm32"))]
         control::poll(self, &ctx);
+        if self.session.view.presenting.is_some() {
+            panes::presentation_bar(self, ui);
+            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_gray(30))).show(ui, |ui| canvas::show(self, ui));
+            return;
+        }
         ribbon::show(self, ui);
         if self.ui.backstage {
             backstage::show(self, ui);

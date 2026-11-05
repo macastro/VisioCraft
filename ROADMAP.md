@@ -12,7 +12,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F3 — UI de diagramas | ✅ `ui-egui` con la cinta de WordCraft (11 pestañas), panel de formas con miniaturas, lienzo por teselas, herramientas, paneles, backstage, canal de control, capturas sin ventana; `render`, `export` (SVG/PDF con mosaico/PNG), `pathops`; apps de escritorio y web (WASM) |
 | F4 — Inteligencia de diagramas | ✅ conexión automática (flechas al pasar el ratón), carriles, cambiar forma, subprocesos, diseño dinámico; diseño automático, contenedores, listas, saltos de línea, validación (de F2/F3) |
 | F5 — Interoperabilidad | ✅ VSDX lectura/escritura con conservación, VDX, draw.io, SVG, PDF/PNG, Mermaid/PlantUML/DOT de ida y vuelta, corpus 10/10, *fuzzing* |
-| F6 — Pizarra | ⏳ |
+| F6 — Pizarra | ✅ notas, marcos, lápiz/marcador/borrador y tinta a formas, tarjetas, etiquetas, mapas mentales, votación, temporizador, presentación por marcos, comentarios con menciones/reacciones/respuestas, agrupar notas, pizarra → diagrama, plantillas |
 | F7 — Datos | ⏳ |
 | F8 — Asistente | ⏳ |
 | F9 — Colaboración en vivo | ⏳ |
@@ -56,3 +56,11 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   usuario), imágenes PNG; diagramas como código de ida y vuelta (Mermaid de 6 tipos, PlantUML,
   DOT) con `code.import`/`code.export` y panel de código; corpus VSDX sintético 10/10 con 0 % de
   diferencia visual; *fuzzer* de mutaciones sin pánicos. Detalle: `docs/file-format-parity.md`.
+- **F6** — pizarra: `sticky.add`, `frame.add`, `ink.add` + `ink.toShapes` (reconoce elipse,
+  rectángulo, triángulo y línea), `board.addCard`/`setCard`, `board.tag`, `mindmap.addTopic`,
+  `vote.start/cast/end` (votos por persona), `timer.start/stop`, `present.start/next/prev/stop`,
+  `comment.add/reply/react/resolve/delete` con menciones, `board.cluster` (palabras compartidas,
+  etiqueta o color), `board.toDiagram`. En la UI: modo presentación, temporizador y votación en la
+  barra de estado, votar con un clic, marcadores de comentarios. Criterio de salida: prueba que
+  guioniza un taller completo (lluvia de ideas → agrupar → votar → comentar → presentar →
+  flujograma → tinta), que además sobrevive a la ida y vuelta por VSDX.

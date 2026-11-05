@@ -223,6 +223,21 @@ pub fn status_bar(app: &mut VisioApp, ui: &mut Ui) {
                     ui.separator();
                     ui.label(format!("x {:.2}  y {:.2}", p.x, p.y));
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(end) = app.session.doc.board.timer_end {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(end);
+                    let left = (end - now).max(0.0);
+                    ui.separator();
+                    ui.colored_label(
+                        if left < 30.0 { t.red } else { t.text },
+                        format!("{} {:02}:{:02}", tl("Timer"), (left / 60.0) as u32, (left % 60.0) as u32),
+                    );
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+                }
+                if app.session.doc.board.voting {
+                    ui.separator();
+                    ui.colored_label(t.green, format!("{} ({})", tl("Vote"), app.session.doc.board.votes_per_person));
+                }
                 if !app.ui.status.is_empty() {
                     ui.separator();
                     ui.colored_label(t.red, &app.ui.status);
@@ -240,6 +255,26 @@ pub fn status_bar(app: &mut VisioApp, ui: &mut Ui) {
             });
         },
     );
+}
+
+/// The bar shown while presenting frames.
+pub fn presentation_bar(app: &mut VisioApp, ui: &mut Ui) {
+    egui::Panel::top("present").exact_size(34.0).frame(egui::Frame::NONE.fill(Color32::from_gray(20)).inner_margin(6.0)).show(ui, |ui| {
+        ui.horizontal_centered(|ui| {
+            let n = visiocraft_engine::cmd::board::frames(&app.session).len();
+            let i = app.session.view.presenting.unwrap_or(0);
+            if ui.button("<").clicked() {
+                let _ = app.run("present.prev", json!({}));
+            }
+            ui.colored_label(Color32::WHITE, format!("{} / {n}", i + 1));
+            if ui.button(">").clicked() {
+                let _ = app.run("present.next", json!({}));
+            }
+            if ui.button(tl("Close")).clicked() {
+                let _ = app.run("present.stop", json!({}));
+            }
+        });
+    });
 }
 
 /// Find & replace bar (Ctrl+F).

@@ -163,7 +163,7 @@ fn parity_floor() {
     assert!(done >= PARITY_FLOOR, "parity fell to {done}/{total}");
 }
 
-pub const PARITY_FLOOR: usize = 104;
+pub const PARITY_FLOOR: usize = 123;
 
 #[test]
 fn auto_connect_lanes_change_and_subprocess() {
@@ -280,4 +280,81 @@ fn diagrams_as_code_round_trip() {
     let puml = s.run("code.export", &json!({"lang": "plantuml"})).unwrap();
     assert!(puml["code"].as_str().unwrap().starts_with("@startuml"));
     s.run("edit.undo", &json!({})).ok();
+}
+
+/// F6's exit criterion as a script: a 30-minute workshop done only in VisioCraft — brainstorm,
+/// tag, cluster, vote with a timer, comment and mention, present by frames, turn the winners into
+/// a flowchart, and sketch with the pen.
+#[test]
+fn workshop_on_the_whiteboard() {
+    let mut s = Session::new();
+    s.run("file.new", &json!({"template": "brainstorm"})).unwrap();
+    s.user = "ana".into();
+    let ideas = [
+        "Mejorar la guía de bienvenida",
+        "Guía de bienvenida en video",
+        "Mentor por persona nueva",
+        "Mentor rotativo",
+        "Café semanal del equipo",
+        "¿Medimos la satisfacción?",
+    ];
+    let mut ids = Vec::new();
+    for (i, t) in ideas.iter().enumerate() {
+        let id = ids_of(
+            &s.run("sticky.add", &json!({"text": t, "x": 3 + i as i64 * 2, "y": 9, "tags": if i < 2 { vec!["docs"] } else { vec!["personas"] }}))
+                .unwrap(),
+        );
+        ids.push(id);
+    }
+    s.run("timer.start", &json!({"minutes": 5, "now": 1000.0})).unwrap();
+    assert_eq!(s.doc.board.timer_end, Some(1300.0));
+    // Cluster by shared words: the two "guía" notes and the two "mentor" notes group together.
+    let groups = s.run("board.cluster", &json!({"ids": ids})).unwrap();
+    let names: Vec<String> = groups["groups"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap().to_string()).collect();
+    assert!(names.iter().any(|n| n == "guía" || n == "bienvenida") && names.iter().any(|n| n == "mentor"), "{names:?}");
+    // Vote: three votes each.
+    s.run("vote.start", &json!({"votes": 3})).unwrap();
+    for id in [ids[2], ids[2], ids[0]] {
+        s.run("vote.cast", &json!({"id": id})).unwrap();
+    }
+    assert!(s.run("vote.cast", &json!({"id": ids[1]})).is_err(), "only three votes");
+    s.user = "luis".into();
+    s.run("vote.cast", &json!({"id": ids[2]})).unwrap();
+    let res = s.run("vote.end", &json!({})).unwrap();
+    assert_eq!(res["results"][0]["id"].as_u64(), Some(ids[2]));
+    assert_eq!(res["results"][0]["votes"], 3);
+    // Comment with a mention and a reaction.
+    let c = s.run("comment.add", &json!({"text": "@ana ¿lo pilotamos en enero?", "shape": ids[2]})).unwrap();
+    assert_eq!(c["mentions"][0], "ana");
+    s.run("comment.react", &json!({"id": c["id"], "emoji": "+1"})).unwrap();
+    s.run("comment.reply", &json!({"id": c["id"], "text": "Sí"})).unwrap();
+    // Present by frames.
+    let p = s.run("present.start", &json!({})).unwrap();
+    assert_eq!(p["frames"], 1);
+    s.run("present.stop", &json!({})).unwrap();
+    // Winners → flowchart; a mind map; ink.
+    s.run("board.toDiagram", &json!({"ids": [ids[2], ids[5], ids[0]]})).unwrap();
+    assert!(s.graph().edges.len() >= 2);
+    let root = ids_of(&s.run("shape.add", &json!({"master": "mind.central", "x": 4, "y": 2, "text": "Incorporación"})).unwrap());
+    s.run("mindmap.addTopic", &json!({"parent": root, "text": "Mentores"})).unwrap();
+    let circle: Vec<Vec<f64>> = (0..40)
+        .map(|i| {
+            let a = i as f64 / 39.0 * std::f64::consts::TAU;
+            vec![10.0 + a.cos(), 3.0 + a.sin() * 0.6]
+        })
+        .collect();
+    s.run("ink.add", &json!({"points": circle})).unwrap();
+    let line: Vec<Vec<f64>> = (0..20).map(|i| vec![12.0 + i as f64 * 0.1, 3.0 + i as f64 * 0.02]).collect();
+    s.run("ink.add", &json!({"points": line})).unwrap();
+    let made = s.run("ink.toShapes", &json!({})).unwrap();
+    let masters: Vec<&str> = made["shapes"].as_array().unwrap().iter().map(|m| m["master"].as_str().unwrap()).collect();
+    assert!(masters.contains(&"basic.ellipse") && masters.contains(&"basic.line"), "{masters:?}");
+    // Card fields.
+    let card = ids_of(&s.run("board.addCard", &json!({"title": "Piloto de mentores"})).unwrap());
+    s.run("board.setCard", &json!({"id": card, "fields": {"estado": "En curso", "responsable": "Luis"}})).unwrap();
+    // The whole board survives a VSDX round trip.
+    let bytes = visiocraft_formats::vsdx::write(&s.doc).unwrap();
+    let back = Session::with_document(visiocraft_formats::vsdx::read(&bytes).unwrap());
+    let votes: usize = back.doc.pages[0].shapes.values().filter_map(|x| x.board.as_ref()).map(|b| b.votes.len()).sum();
+    assert_eq!(votes, 4);
 }
