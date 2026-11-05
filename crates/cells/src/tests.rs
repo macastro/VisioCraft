@@ -108,8 +108,8 @@ fn cross_sheet_references_and_cycles() {
     // Change A: B follows incrementally.
     d.pages[0].shape_mut(ShapeId(1)).unwrap().set(names::WIDTH, 4.0);
     let st = r.incremental(&mut d, 1, &[(1, "Width".into())], &[]);
-    // B's Width and Height, A's LocPinX, and B's LocPinX/LocPinY (they follow Width/Height).
-    assert_eq!(st.evaluated, 5);
+    // Only B's Width and Height (local pins follow Width/Height implicitly).
+    assert_eq!(st.evaluated, 2);
     assert_eq!(d.num(d.pages[0].shape(ShapeId(2)).unwrap(), "Width"), 8.0);
 }
 

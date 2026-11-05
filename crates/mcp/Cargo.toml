@@ -1,0 +1,14 @@
+[package]
+name = "visiocraft-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft MCP server: every command as a tool with its exact JSON Schema"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-engine = { workspace = true }
+serde_json = { workspace = true }

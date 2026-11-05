@@ -14,8 +14,40 @@
 pub mod eval;
 pub mod parse;
 
-use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
+
+/// A fast, non-cryptographic hasher for the engine's internal maps (keys are our own ids and
+/// cell names, not attacker-chosen in a way that matters for a single-user document).
+#[derive(Default, Clone, Copy)]
+pub struct Fx(u64);
+
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut b = [0u8; 8];
+            for (d, s) in b.iter_mut().zip(chunk) {
+                *d = *s;
+            }
+            self.write_u64(u64::from_le_bytes(b));
+        }
+    }
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_u8(&mut self, v: u8) {
+        self.write_u64(u64::from(v));
+    }
+    fn write_usize(&mut self, v: usize) {
+        self.write_u64(v as u64);
+    }
+}
+
+type HashMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<Fx>>;
+type HashSet<K> = std::collections::HashSet<K, BuildHasherDefault<Fx>>;
 
 use visiocraft_doc::{CellValue, Document, Page, Shape, ShapeId};
 
@@ -60,7 +92,7 @@ pub fn is_guarded(formula: &str) -> bool {
 pub fn evaluate(doc: &Document, page: &Page, shape: &Shape, formula: &str) -> Result<CellValue, FormulaError> {
     let prog = Rc::new(compile(formula)?);
     let mut r = Recalc::default();
-    let mut ev = Evaluator::new(doc, page, &mut r.programs, HashSet::new());
+    let mut ev = Evaluator::new(doc, page, &mut r.programs, HashSet::default());
     Ok(ev.run_program(shape.id.0, &prog))
 }
 
@@ -126,9 +158,37 @@ fn formula_of(doc: &Document, shape: &Shape, name: &str) -> Option<String> {
     c.formula.clone()
 }
 
-/// Every formula cell of a shape.
+/// Every formula cell of a shape: local, then inherited (master, style, defaults) unless
+/// overridden — without building the full name list.
 fn formula_cells(doc: &Document, shape: &Shape) -> Vec<String> {
-    doc.cell_names(shape).into_iter().filter(|n| formula_of(doc, shape, n).is_some()).collect()
+    let mut out: Vec<String> = Vec::new();
+    let push = |name: &String, c: &visiocraft_doc::Cell, out: &mut Vec<String>| {
+        if c.formula.is_some() && !c.unsupported && !out.contains(name) {
+            out.push(name.clone());
+        }
+    };
+    for (n, c) in shape.cells.iter() {
+        push(n, c, &mut out);
+    }
+    let master = shape.master.as_ref().and_then(|m| doc.masters.get(m));
+    if let Some(m) = master {
+        for (n, c) in m.shape.cells.iter() {
+            if !shape.cells.contains_key(n) {
+                push(n, c, &mut out);
+            }
+        }
+    }
+    let style = shape.style.as_ref().and_then(|s| doc.styles.get(s));
+    if let Some(st) = style {
+        for (n, c) in st.cells.iter() {
+            if !shape.cells.contains_key(n) && master.is_none_or(|m| !m.shape.cells.contains_key(n)) {
+                push(n, c, &mut out);
+            }
+        }
+    }
+    // Default formulas (the local pin at the centre) are implicit: `Document::value` computes
+    // them, and `Evaluator::value` records their dependency on Width/Height.
+    out
 }
 
 struct Evaluator<'a> {
@@ -151,9 +211,9 @@ impl<'a> Evaluator<'a> {
             page,
             programs,
             affected,
-            results: HashMap::new(),
-            visiting: HashSet::new(),
-            deps: HashMap::new(),
+            results: HashMap::default(),
+            visiting: HashSet::default(),
+            deps: HashMap::default(),
             current: Vec::new(),
             names: None,
             owner: 0,
@@ -174,7 +234,7 @@ impl<'a> Evaluator<'a> {
 
     fn resolve_name(&mut self, name: &str) -> Option<u64> {
         if self.names.is_none() {
-            let mut m = HashMap::new();
+            let mut m = HashMap::default();
             for (id, s) in self.page.shapes.iter() {
                 if !s.name.is_empty() {
                     m.insert(s.name.to_ascii_lowercase(), id.0);
@@ -205,6 +265,11 @@ impl<'a> Evaluator<'a> {
             return v.clone();
         }
         let Some(shape) = self.page.shape(ShapeId(key.0)) else { return CellValue::Error(format!("no shape {}", key.0)) };
+        if let Some(base) = visiocraft_doc::implicit_source(self.doc, shape, &key.1) {
+            let k = (key.0, base.to_string());
+            let size = self.value(&k).num();
+            return CellValue::Num(size * 0.5);
+        }
         if self.affected.contains(key)
             && let Some(f) = formula_of(self.doc, shape, &key.1)
         {
@@ -283,7 +348,7 @@ impl Recalc {
     /// Recalculates every formula cell of a page.
     pub fn full(&mut self, doc: &mut Document, page_id: u32) -> Stats {
         let Some(page) = doc.page(page_id) else { return Stats::default() };
-        let mut affected = HashSet::new();
+        let mut affected = HashSet::default();
         for (id, s) in page.shapes.iter() {
             for n in formula_cells(doc, s) {
                 affected.insert((id.0, n));
@@ -320,7 +385,7 @@ impl Recalc {
             }
         }
         // Transitive dependents.
-        let mut affected: HashSet<Key> = HashSet::new();
+        let mut affected: HashSet<Key> = HashSet::default();
         let mut stack = seeds;
         let index = self.index.get(&page_id);
         while let Some(k) = stack.pop() {
@@ -363,23 +428,32 @@ impl Recalc {
 fn write(doc: &mut Document, page_id: u32, results: HashMap<Key, CellValue>, clear: bool) -> Stats {
     let mut stats = Stats::default();
     let Some(page) = doc.page_mut(page_id) else { return stats };
-    if clear {
-        let ids: Vec<ShapeId> = page.shapes.keys().copied().collect();
-        for id in ids {
-            if let Some(s) = page.shape_mut(id)
-                && !s.computed.is_empty()
-            {
-                s.computed.clear();
-            }
-        }
-    }
+    let mut by_shape: HashMap<u64, Vec<(String, CellValue)>> = HashMap::default();
     for ((id, name), v) in results {
         stats.evaluated += 1;
         if v.is_error() {
             stats.errors += 1;
         }
+        by_shape.entry(id).or_default().push((name, v));
+    }
+    if clear {
+        let ids: Vec<ShapeId> =
+            page.shapes.iter().filter(|(id, s)| !s.computed.is_empty() && !by_shape.contains_key(&id.0)).map(|(id, _)| *id).collect();
+        for id in ids {
+            if let Some(s) = page.shape_mut(id) {
+                s.computed.clear();
+            }
+        }
+    }
+    for (id, list) in by_shape {
         if let Some(s) = page.shape_mut(ShapeId(id)) {
-            s.computed.insert(name, v);
+            if clear {
+                s.computed = list.into_iter().collect();
+            } else {
+                for (n, v) in list {
+                    s.computed.insert(n, v);
+                }
+            }
         }
     }
     stats

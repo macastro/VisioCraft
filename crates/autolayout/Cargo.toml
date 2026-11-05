@@ -1,0 +1,17 @@
+[package]
+name = "visiocraft-autolayout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft graph layout (layered/Sugiyama, tree, radial, circular, force, mind map) and orthogonal connector routing with obstacle avoidance"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-geom = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

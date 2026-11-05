@@ -1,0 +1,25 @@
+[package]
+name = "visiocraft-formats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft file formats: .vcraft, VSDX (with preservation), VDX, SVG, draw.io, Mermaid, PlantUML, DOT, CSV/XLSX, SQL DDL, DXF"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-doc = { workspace = true }
+visiocraft-cells = { workspace = true }
+visiocraft-graph = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+quick-xml = { workspace = true }
+zip = { workspace = true }
+calamine = { workspace = true }
+base64 = "0.22"
+
+[dev-dependencies]
+proptest = { workspace = true }

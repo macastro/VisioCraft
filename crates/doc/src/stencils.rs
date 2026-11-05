@@ -67,15 +67,15 @@ impl B {
         sections.push(sec);
         self
     }
-    /// A closed polygon through points given as fractions of Width/Height.
+    /// A closed polygon through points given as fractions of Width/Height: relative rows with
+    /// constant parameters, so instances carry no geometry formulas (cheap at 100k shapes).
     fn poly(self, pts: &[(f64, f64)], no_fill: bool) -> B {
-        let f: Vec<(String, String)> = pts.iter().map(|(x, y)| (format!("=Width*{x}"), format!("=Height*{y}"))).collect();
         let mut rows: Vec<(RowKind, Vec<String>)> = Vec::new();
-        for (i, (x, y)) in f.iter().enumerate() {
-            rows.push((if i == 0 { RowKind::MoveTo } else { RowKind::LineTo }, vec![x.clone(), y.clone()]));
+        for (i, (x, y)) in pts.iter().enumerate() {
+            rows.push((if i == 0 { RowKind::RelMoveTo } else { RowKind::RelLineTo }, vec![x.to_string(), y.to_string()]));
         }
-        if let Some((x, y)) = f.first() {
-            rows.push((RowKind::LineTo, vec![x.clone(), y.clone()]));
+        if let Some((x, y)) = pts.first() {
+            rows.push((RowKind::RelLineTo, vec![x.to_string(), y.to_string()]));
         }
         self.rows_owned(&rows, no_fill)
     }

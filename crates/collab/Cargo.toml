@@ -1,0 +1,20 @@
+[package]
+name = "visiocraft-collab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft collaboration core (no network): operations with identity, apply, server ordering, rebase and per-user undo"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-doc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+imbl = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

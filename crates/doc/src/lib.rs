@@ -309,6 +309,27 @@ pub fn parse_literal(v: &str) -> Cell {
     }
 }
 
+/// The local pin defaults (`LocPinX = Width*0.5`, `LocPinY = Height*0.5`) are evaluated
+/// implicitly rather than as a formula cell per shape (a 100k-note board would otherwise carry
+/// 200k formulas). Returns the size cell the pin follows when `name` uses that default.
+pub fn implicit_source(doc: &Document, shape: &Shape, name: &str) -> Option<&'static str> {
+    let base = match name {
+        "LocPinX" => "Width",
+        "LocPinY" => "Height",
+        _ => return None,
+    };
+    if shape.cells.contains_key(name) {
+        return None;
+    }
+    if shape.master.as_ref().and_then(|m| doc.masters.get(m)).is_some_and(|m| m.shape.cells.contains_key(name)) {
+        return None;
+    }
+    if shape.style.as_ref().and_then(|s| doc.styles.get(s)).is_some_and(|s| s.cells.contains_key(name)) {
+        return None;
+    }
+    Some(base)
+}
+
 impl Document {
     /// A new document with one page and the built-in stencils loaded.
     pub fn new() -> Document {
@@ -369,6 +390,9 @@ impl Document {
     pub fn value(&self, shape: &Shape, name: &str) -> CellValue {
         if let Some(v) = shape.computed.get(name) {
             return v.clone();
+        }
+        if let Some(base) = implicit_source(self, shape, name) {
+            return CellValue::Num(self.num(shape, base) * 0.5);
         }
         match self.cell(shape, name) {
             Some(c) if c.formula.is_none() || c.unsupported => c.value.clone(),

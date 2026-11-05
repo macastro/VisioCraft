@@ -1,0 +1,29 @@
+[package]
+name = "visiocraft-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft engine: Session, typed command registry, undo via operations, parity catalog, panic guard"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-geom = { workspace = true }
+visiocraft-units = { workspace = true }
+visiocraft-doc = { workspace = true }
+visiocraft-text = { workspace = true }
+visiocraft-cells = { workspace = true }
+visiocraft-graph = { workspace = true }
+visiocraft-autolayout = { workspace = true }
+visiocraft-collab = { workspace = true }
+visiocraft-formats = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+schemars = { workspace = true }
+thiserror = { workspace = true }
+base64 = "0.22"
+
+[dev-dependencies]
+proptest = { workspace = true }

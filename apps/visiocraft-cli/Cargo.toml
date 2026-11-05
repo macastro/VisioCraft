@@ -1,0 +1,24 @@
+[package]
+name = "visiocraft-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft command line: convert, render, layout, run commands, parity, MCP, benches, corpus, AI"
+
+[[bin]]
+name = "visiocraft-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-doc = { workspace = true }
+visiocraft-engine = { workspace = true }
+visiocraft-mcp = { workspace = true }
+visiocraft-cells = { workspace = true }
+visiocraft-autolayout = { workspace = true }
+visiocraft-graph = { workspace = true }
+visiocraft-formats = { workspace = true }
+serde_json = { workspace = true }
