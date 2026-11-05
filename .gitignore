@@ -1,0 +1,12 @@
+*~
+plan/visio/
+plan/miro/
+plan/lucid/
+/target/
+/target-*/
+/dist/
+/corpus/out/
+.DS_Store
+*.profraw
+.cache/
+.vscode/

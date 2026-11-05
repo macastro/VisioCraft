@@ -1,0 +1,19 @@
+[package]
+name = "visiocraft-doc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft document model: pages, shapes with sparse cells, masters and stencils, connectors and glue, layers, whiteboard objects, data, comments"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-geom = { workspace = true }
+visiocraft-color = { workspace = true }
+visiocraft-units = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+imbl = { workspace = true }
+thiserror = { workspace = true }

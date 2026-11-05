@@ -1,0 +1,89 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/macastro/VisioCraft"
+
+[workspace.dependencies]
+# internal (L0)
+visiocraft-geom = { path = "crates/geom" }
+visiocraft-color = { path = "crates/color" }
+visiocraft-units = { path = "crates/units" }
+# L1
+visiocraft-doc = { path = "crates/doc" }
+visiocraft-text = { path = "crates/text" }
+# L2
+visiocraft-cells = { path = "crates/cells" }
+visiocraft-graph = { path = "crates/graph" }
+visiocraft-autolayout = { path = "crates/autolayout" }
+visiocraft-pathops = { path = "crates/pathops" }
+visiocraft-collab = { path = "crates/collab" }
+visiocraft-plugin = { path = "crates/plugin" }
+# L3
+visiocraft-render = { path = "crates/render" }
+visiocraft-formats = { path = "crates/formats" }
+# L4
+visiocraft-export = { path = "crates/export" }
+# L5
+visiocraft-engine = { path = "crates/engine" }
+# L6
+visiocraft-mcp = { path = "crates/mcp" }
+visiocraft-ai = { path = "crates/ai" }
+visiocraft-collab-net = { path = "crates/collab-net" }
+visiocraft-ui-egui = { path = "crates/ui-egui" }
+
+# foundation
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+thiserror = "2"
+imbl = { version = "7", features = ["serde"] }
+schemars = "1"
+log = "0.4"
+proptest = "1"
+
+# formats / rendering
+quick-xml = "0.42"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+tiny-skia = "0.12"
+calamine = { version = "0.38", default-features = false }
+
+# ui
+egui = "0.37"
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+egui_kittest = "0.37"
+
+# network (L6 only, native only)
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+tungstenite = "0.30"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+too_many_arguments = "deny"
+type_complexity = "allow"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+debug = 0

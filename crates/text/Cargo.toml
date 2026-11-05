@@ -1,0 +1,17 @@
+[package]
+name = "visiocraft-text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft text: font metrics, line breaking of shape text blocks, glyph outlines"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-geom = { workspace = true }
+ab_glyph = "0.2"
+# The Ubuntu font (Ubuntu Font Licence) shipped by egui's default font crate: an open font used
+# as the built-in face so text measures and renders the same everywhere, including the web.
+epaint_default_fonts = "0.37"
