@@ -251,7 +251,7 @@ fn main() -> ExitCode {
     match real_main() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            esay!("error: {e}");
+            eprintln!("error: {e}");
             ExitCode::FAILURE
         }
     }

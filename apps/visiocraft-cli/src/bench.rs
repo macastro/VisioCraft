@@ -60,7 +60,7 @@ pub fn run(fast: bool) -> Result<(), String> {
     let mut out = Vec::new();
     // Cells: full recalc of n notes, then one change.
     let (mut d, build) = time(|| board(n));
-    esay!("(building the {n}-note board took {build:.0} ms)");
+    eprintln!("(building the {n}-note board took {build:.0} ms)");
     let mut r = Recalc::new();
     let (_, full) = time(|| r.full(&mut d, 1));
     out.push(Budget {
