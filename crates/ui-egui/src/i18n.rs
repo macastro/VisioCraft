@@ -52,6 +52,7 @@ const TABLE: &[(&str, &str)] = &[
     ("Diagram as Code", "Diagrama como código"),
     ("Comments", "Comentarios"),
     ("Collaborate", "Colaborar"),
+    ("Opened", "Abierto"),
     ("Drawing canvas", "Lienzo de dibujo"),
     ("Install plugin…", "Instalar complemento…"),
     ("Installed", "Instalado"),

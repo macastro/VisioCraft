@@ -295,6 +295,37 @@ impl VisioApp {
         });
     }
 
+    /// Files dropped on the window: drawings open, pictures and data are inserted, `.wasm`
+    /// plugins are installed. (Native; the web build opens files from the File tab.)
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_dropped(&mut self, ctx: &egui::Context) {
+        let files = ctx.input(|i| i.raw.dropped_files.clone());
+        for f in files.into_iter().take(16) {
+            let p = f.path().to_path_buf();
+            let path = p.to_string_lossy().to_string();
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let r = match ext.as_str() {
+                "png" => self.run("insert.image", json!({"path": path})),
+                "wasm" => {
+                    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("plugin").to_string();
+                    self.run("plugin.install", json!({"name": stem, "path": path}))
+                }
+                "csv" | "xlsx" => self.run("data.import", json!({"path": path})),
+                _ => self.run("file.open", json!({"path": path})),
+            };
+            match r {
+                Ok(_) => {
+                    self.ui.status = format!("{} {path}", i18n::tl("Opened"));
+                    self.canvas.fit_next = true;
+                }
+                Err(e) => self.ui.status = format!("{path}: {e}"),
+            }
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn open_dropped(&mut self, _ctx: &egui::Context) {}
+
     /// One frame of the whole interface.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
@@ -304,6 +335,7 @@ impl VisioApp {
         control::poll(self, &ctx);
         assistant::poll(self, &ctx);
         live::poll(self, &ctx);
+        self.open_dropped(&ctx);
         // Tools chosen through commands (tool.*) reach the canvas.
         if self.session.view.tool != self.ui.last_tool {
             self.ui.last_tool = self.session.view.tool.clone();

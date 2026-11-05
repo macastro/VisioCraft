@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-visiocraft">
+    <comment>VisioCraft drawing</comment>
+    <comment xml:lang="es">Dibujo de VisioCraft</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.vcraft"/>
+    <icon name="visiocraft"/>
+  </mime-type>
+  <mime-type type="application/vnd.ms-visio.drawing.main+xml">
+    <comment>Visio drawing</comment>
+    <comment xml:lang="es">Dibujo de Visio</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.vsdx"/>
+  </mime-type>
+</mime-info>

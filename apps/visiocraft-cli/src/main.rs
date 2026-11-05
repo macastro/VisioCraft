@@ -241,8 +241,27 @@ fn real_main() -> Result<(), String> {
             Ok(())
         }
         "graph-bench" => bench::graph_bench(),
+        "icon" => {
+            // `icon out.png [--size N]`, `icon out.ico`, `icon out.icns`: the app icon, drawn in code.
+            let out = pos.first().ok_or("usage: icon <out.png|out.ico|out.icns> [--size N]")?;
+            let size: u32 = arg_value(&args, "--size").and_then(|v| v.parse().ok()).unwrap_or(256);
+            let bytes = match out.rsplit('.').next().unwrap_or("") {
+                "ico" => visiocraft_export::app_icon_ico(),
+                "icns" => visiocraft_export::app_icon_icns(),
+                _ => visiocraft_export::app_icon_png(size),
+            }
+            .ok_or("could not draw the icon")?;
+            std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))
+        }
+        "--version" | "-V" | "version" => {
+            say!("visiocraft-cli {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
         "" | "help" | "--help" | "-h" => {
-            say!("visiocraft-cli <convert|layout|run|commands|info|parity|mcp|bench|graph-bench> …");
+            say!(
+                "visiocraft-cli {} — <convert|layout|run|commands|info|parity|mcp|bench|graph-bench|corpus|fuzz|ai|icon|version> …",
+                env!("CARGO_PKG_VERSION")
+            );
             Ok(())
         }
         other => Err(format!("unknown subcommand `{other}`")),

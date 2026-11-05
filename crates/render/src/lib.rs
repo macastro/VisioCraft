@@ -11,3 +11,4 @@ mod scene;
 
 pub use raster::{TILE, Tiles, View, decode_png, encode_png, rasterize, rasterize_tile};
 pub use scene::{Item, Paint, Scene, SceneOptions, Stroke, TextRun, build, parse_color};
+pub use tiny_skia::Pixmap;

@@ -12,5 +12,6 @@ workspace = true
 [dependencies]
 visiocraft-engine = { workspace = true }
 visiocraft-ui-egui = { workspace = true }
+visiocraft-export = { workspace = true }
 eframe = { workspace = true, features = ["accesskit"] }
 serde_json = { workspace = true }

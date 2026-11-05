@@ -2,10 +2,11 @@
 //!
 //! Tasks: `ci` (fmt, clippy, tests, layers, assets, wasm, parity floor, fast bench, corpus subset),
 //! `layers`, `assets`, `parity`, `wasm`, `bench`, `vsdx-corpus`, `visual-diff`, `ai-eval`,
-//! `graph-bench`, `version`.
+//! `graph-bench`, `version`, `dist <linux|windows|macos|web>`, `dist-test linux`.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
 mod assets;
+mod dist;
 mod layers;
 
 use std::path::{Path, PathBuf};
@@ -82,6 +83,8 @@ fn main() -> ExitCode {
     let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     let result = match task {
         "ci" => ci(),
+        "dist" => dist::dist(rest.first().copied().unwrap_or("linux")),
+        "dist-test" => dist::dist_test(rest.first().copied().unwrap_or("linux")),
         "layers" => layers::check(&root()),
         "assets" => assets::check(&root()),
         "wasm" => wasm(),

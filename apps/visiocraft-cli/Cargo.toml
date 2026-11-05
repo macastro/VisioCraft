@@ -22,4 +22,5 @@ visiocraft-cells = { workspace = true }
 visiocraft-autolayout = { workspace = true }
 visiocraft-graph = { workspace = true }
 visiocraft-formats = { workspace = true }
+visiocraft-export = { workspace = true }
 serde_json = { workspace = true }

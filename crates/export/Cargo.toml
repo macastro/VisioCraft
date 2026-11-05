@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 visiocraft-units = { workspace = true }
+visiocraft-cells = { workspace = true }
 visiocraft-doc = { workspace = true }
 visiocraft-render = { workspace = true }
 visiocraft-text = { workspace = true }

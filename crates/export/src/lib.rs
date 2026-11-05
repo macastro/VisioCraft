@@ -8,7 +8,9 @@ use visiocraft_doc::{Document, Page};
 use visiocraft_render::{Item, Paint, Scene, SceneOptions, View, build, encode_png, rasterize};
 
 mod dxf;
+mod icon;
 pub use dxf::dxf;
+pub use icon::{app_icon_icns, app_icon_ico, app_icon_png, app_icon_rgba};
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")

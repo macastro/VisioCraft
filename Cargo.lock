@@ -3828,6 +3828,7 @@ dependencies = [
  "eframe",
  "serde_json",
  "visiocraft-engine",
+ "visiocraft-export",
  "visiocraft-ui-egui",
 ]
 
@@ -3874,6 +3875,7 @@ dependencies = [
  "visiocraft-cells",
  "visiocraft-doc",
  "visiocraft-engine",
+ "visiocraft-export",
  "visiocraft-formats",
  "visiocraft-graph",
  "visiocraft-mcp",
@@ -3956,6 +3958,7 @@ name = "visiocraft-export"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "visiocraft-cells",
  "visiocraft-doc",
  "visiocraft-render",
  "visiocraft-text",

@@ -7,6 +7,10 @@ use visiocraft_ui_egui::VisioApp;
 
 fn main() -> eframe::Result {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version" || a == "-V") {
+        println!("visiocraft {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned());
     let mut session = Session::new();
     if args.iter().any(|a| a == "--sample") {
@@ -34,9 +38,10 @@ fn main() -> eframe::Result {
             Err(e) => eprintln!("control channel: {e}"),
         }
     }
-    let options = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default().with_title("VisioCraft").with_inner_size([1440.0, 900.0]),
-        ..Default::default()
-    };
+    let mut viewport = eframe::egui::ViewportBuilder::default().with_title("VisioCraft").with_inner_size([1440.0, 900.0]).with_app_id("visiocraft");
+    if let Some(rgba) = visiocraft_export::app_icon_rgba(128) {
+        viewport = viewport.with_icon(eframe::egui::IconData { rgba, width: 128, height: 128 });
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native("VisioCraft", options, Box::new(|_cc| Ok(Box::new(app))))
 }

@@ -1,0 +1,103 @@
+# Release packages for Linux (.deb + .tar.gz, installed and checked in a clean container),
+# Windows (.msi with WiX + portable .zip), macOS (.app + .dmg) and the web build.
+# Runs on demand or on a version tag; nothing is published to a store (D-6).
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libwayland-dev
+      - run: cargo xtask ci
+
+  linux:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libwayland-dev
+      - run: cargo xtask dist linux
+      - name: Install in a clean container and check
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src debian:stable-slim sh -c '
+            apt-get update -qq && apt-get install -y -qq shared-mime-info desktop-file-utils libgl1 libxkbcommon0 >/dev/null &&
+            apt-get install -y -qq ./target/dist/visiocraft_*.deb &&
+            visiocraft --version && visiocraft-cli --version && visiocraft-server --help &&
+            grep -q "application/x-visiocraft:\*.vcraft" /usr/share/mime/globs2 &&
+            desktop-file-validate /usr/share/applications/visiocraft.desktop &&
+            apt-get remove -y -qq visiocraft && test ! -e /usr/bin/visiocraft'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            target/dist/*.deb
+            target/dist/*.tar.gz
+
+  windows:
+    needs: ci
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: dotnet tool install --global wix
+      - run: cargo xtask dist windows
+      - name: Install the MSI silently and check
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem target/dist/*.msi | Select-Object -First 1
+          Start-Process msiexec.exe -Wait -ArgumentList "/i `"$($msi.FullName)`" /qn /l*v install.log"
+          & "C:\Program Files\VisioCraft\visiocraft-cli.exe" --version
+          if ((Get-ItemProperty "HKLM:\Software\Classes\.vcraft").'(default)' -ne "VisioCraft.Drawing") { throw "no .vcraft association" }
+          Get-ItemProperty "HKLM:\Software\Classes\.vsdx\OpenWithProgids" -Name VisioCraft.Visio
+          Start-Process msiexec.exe -Wait -ArgumentList "/x `"$($msi.FullName)`" /qn"
+          if (Test-Path "C:\Program Files\VisioCraft\visiocraft.exe") { throw "not uninstalled" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            target/dist/*.msi
+            target/dist/*.zip
+
+  macos:
+    needs: ci
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo xtask dist macos
+      - name: Mount the DMG and check
+        run: |
+          hdiutil attach target/dist/VisioCraft-*.dmg -mountpoint /Volumes/VisioCraft
+          /Volumes/VisioCraft/VisioCraft.app/Contents/MacOS/visiocraft --version
+          plutil -lint /Volumes/VisioCraft/VisioCraft.app/Contents/Info.plist
+          hdiutil detach /Volumes/VisioCraft
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/dist/*.dmg
+
+  web:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo install wasm-bindgen-cli --locked --version "$(grep -A1 'name = "wasm-bindgen"$' Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')"
+      - run: cargo build --release -p visiocraft-cli && cargo xtask dist web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: target/dist/web
