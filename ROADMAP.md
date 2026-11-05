@@ -17,7 +17,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F8 — Asistente | ✅ 13 proveedores BYOK, 3 formatos, agente con herramientas de grafo, modos con vista previa en rama, 429 reanudable, coste, *streaming*, acciones rápidas, CLI `ai`, banco `ai-eval` de 40 tareas (métricas con modelos reales pendientes de claves) |
 | F9 — Colaboración en vivo | ✅ `collab-net` (salas WebSocket, roles propietario/editor/comentarista/lector, enlaces de invitación, presencia con cursores y selecciones, seguir, historial y restauración), `visiocraft-server` autoalojado, panel «Sesión en vivo» en Revisar |
 | F10 — Visio avanzado | ✅ hoja de formas por secciones con filas (geometría, User, Prop, controladores, conexiones), acciones con menú y marca, editor de maestros (crear, editar en su página, guardar; las instancias heredan), cotas en escala de dibujo, BPMN/UML completados, DXF, impresión con ajuste/escala/encabezados/rango, plugins WASM en *sandbox*, accesibilidad (AccessKit, Tab por orden de lectura, contraste WCAG, texto alternativo), copiar formato, sombras; catálogo 169/169 |
-| F11 — Distribución | ⏳ |
+| F11 — Distribución | ✅ `cargo xtask dist linux|windows|macos|web` (.deb + .tar.gz, .msi WiX + .zip, .app + .dmg, web con wasm-bindgen), asociaciones `.vcraft` (propia) y `.vsdx`/`.vdx` en «Abrir con», icono dibujado en código, firma opcional (D-6); Linux y web probados aquí, Windows/macOS en el flujo `release` |
 
 ## Registro de progreso
 - **F0/F1** — workspace con lints de "nunca fallar"; `xtask` con capas y assets verificados;
@@ -105,3 +105,12 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   descripción hablada), AccessKit en la app de escritorio, `format.painter`, `format.shadow`,
   `tool.*`, `insert.text`, `insert.callout`, `page.title`, `view.panZoom` (ventana de desplazamiento
   y zoom), `ai.run`. Acciones y sombras de ida y vuelta por VSDX.
+- **F11** — icono de la app dibujado con el propio motor (`export::app_icon_png/rgba/ico/icns`,
+  `visiocraft-cli icon`), icono de ventana, `--version`, abrir archivos soltados en la ventana;
+  `packaging/` (entrada de escritorio y tipo MIME, WiX v4 con `.vcraft` por defecto y `.vsdx`/`.vdx`
+  en `OpenWithProgids`, Info.plist con UTI exportado/importado); `cargo xtask dist` y
+  `cargo xtask dist-test linux` — en este entorno: `.deb` instalado, los tres binarios ejecutan, la
+  CLI instalada convierte Mermaid → VSDX, MIME/escritorio/iconos registrados, desinstalado limpio,
+  portable funcionando; la web construida con `wasm-bindgen` 0.2.130 carga en Chromium sin errores.
+  `.github/workflows/release.yml` construye y prueba en limpio Debian, Windows (instalación
+  silenciosa del MSI, registro, desinstalación) y macOS (DMG, `plutil`). Brechas en `docs/gaps.md`.
