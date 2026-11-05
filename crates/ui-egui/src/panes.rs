@@ -501,7 +501,7 @@ pub fn right_pane(app: &mut VisioApp, ui: &mut Ui) {
             Pane::Data => crate::panes_more::data(app, ui),
             Pane::Assistant => match extra("assistant") {
                 Some(f) => f(app, ui),
-                None => crate::panes_more::assistant_placeholder(app, ui),
+                None => crate::assistant::pane(app, ui),
             },
         }
     });

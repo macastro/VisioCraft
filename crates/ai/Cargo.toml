@@ -1,0 +1,22 @@
+[package]
+name = "visiocraft-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "VisioCraft BYOK assistant: providers, local keys, request formats, a tool-using agent that thinks in graphs, evaluation bench"
+
+[lints]
+workspace = true
+
+[dependencies]
+visiocraft-engine = { workspace = true }
+visiocraft-doc = { workspace = true }
+visiocraft-export = { workspace = true }
+visiocraft-render = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { workspace = true }

@@ -310,6 +310,34 @@ impl Session {
         }
     }
 
+    /// How many undo steps there are (to merge an assistant turn into one).
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Merges the undo steps added since `depth` into one labelled step.
+    pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
+        if self.undo.len() <= depth + 1 {
+            let exactly_one = self.undo.len() == depth + 1;
+            if let Some(last) = self.undo.last_mut().filter(|_| exactly_one) {
+                last.label = label.to_string();
+            }
+            return;
+        }
+        let steps: Vec<Step> = self.undo.drain(depth..).collect();
+        let first_page = steps.first().map(|s| s.page).unwrap_or(self.page);
+        let first_sel = steps.first().map(|s| s.selection.clone()).unwrap_or_default();
+        let mut ops = Vec::new();
+        let mut inverse = Vec::new();
+        for st in steps {
+            ops.extend(st.ops);
+            let mut inv = st.inverse;
+            inv.append(&mut inverse);
+            inverse = inv;
+        }
+        self.undo.push(Step { label: label.to_string(), ops, inverse, page: first_page, selection: first_sel });
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
     }
@@ -428,6 +456,12 @@ impl Session {
         }
         self.clear_touched();
         Ok(())
+    }
+
+    /// Recalculates and re-routes what the current command touched (for nested work that needs
+    /// final geometry before it returns, e.g. a proposal branch).
+    pub fn finish_public(&mut self) -> Result<(), CmdError> {
+        self.finish()
     }
 
     /// Undoes the last step.
@@ -557,6 +591,11 @@ impl Session {
         self.branch = None;
         self.graph = None;
     }
+}
+
+/// Replays operations onto a document (for applying an assistant's work done on a copy).
+pub fn visiocraft_collab_replay(doc: &mut Document, ops: &[Op]) -> Result<(), CmdError> {
+    Ok(visiocraft_collab::replay(doc, ops)?)
 }
 
 static EMPTY_GRAPH: std::sync::LazyLock<Graph> = std::sync::LazyLock::new(Graph::default);

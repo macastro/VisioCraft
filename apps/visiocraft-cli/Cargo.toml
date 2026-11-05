@@ -17,6 +17,7 @@ workspace = true
 visiocraft-doc = { workspace = true }
 visiocraft-engine = { workspace = true }
 visiocraft-mcp = { workspace = true }
+visiocraft-ai = { workspace = true }
 visiocraft-cells = { workspace = true }
 visiocraft-autolayout = { workspace = true }
 visiocraft-graph = { workspace = true }

@@ -146,8 +146,3 @@ pub fn data(app: &mut VisioApp, ui: &mut Ui) {
         });
     }
 }
-
-pub fn assistant_placeholder(_app: &mut VisioApp, ui: &mut Ui) {
-    heading(ui, "Assistant");
-    ui.label("El asistente BYOK se activa en la app de escritorio (visiocraft) o con `visiocraft-cli ai run`.");
-}

@@ -14,7 +14,7 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F5 — Interoperabilidad | ✅ VSDX lectura/escritura con conservación, VDX, draw.io, SVG, PDF/PNG, Mermaid/PlantUML/DOT de ida y vuelta, corpus 10/10, *fuzzing* |
 | F6 — Pizarra | ✅ notas, marcos, lápiz/marcador/borrador y tinta a formas, tarjetas, etiquetas, mapas mentales, votación, temporizador, presentación por marcos, comentarios con menciones/reacciones/respuestas, agrupar notas, pizarra → diagrama, plantillas |
 | F7 — Datos | ✅ CSV/XLSX con tipos, vinculación fila↔forma, actualización desde archivo, gráficos de datos y formato condicional, organigrama desde CSV, ER desde SQL DDL, flujograma desde tabla con carriles |
-| F8 — Asistente | ⏳ |
+| F8 — Asistente | ✅ 13 proveedores BYOK, 3 formatos, agente con herramientas de grafo, modos con vista previa en rama, 429 reanudable, coste, *streaming*, acciones rápidas, CLI `ai`, banco `ai-eval` de 40 tareas (métricas con modelos reales pendientes de claves) |
 | F9 — Colaboración en vivo | ⏳ |
 | F10 — Visio avanzado | ⏳ |
 | F11 — Distribución | ⏳ |
@@ -70,3 +70,10 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
   `er.fromSql` (CREATE TABLE, PK, FK en línea, `CONSTRAINT`, `ALTER TABLE`), `data.toFlowchart`
   (Data Visualizer con carriles y etiquetas de rama). Prueba `data_scenarios` cubre todo, con una
   XLSX construida a mano.
+- **F8** — asistente: crate `ai` (proveedores, claves locales, Chat Completions/Responses/Anthropic,
+  SSE, llamadas como texto para modelos locales, agente con límite de pasos, presupuesto, 429
+  reanudable y turno final sin herramientas), herramientas compactas que piensan en grafos
+  (`propose_graph` → diseño automático), ramas de propuesta (`ai.propose`, `ai.proposeGraph`,
+  `ai.apply`, `ai.discard`) con contornos en el lienzo, panel en la UI (hilo de trabajo con copia
+  del dibujo), CLI `ai providers|key|models|run|eval`, banco de 40 tareas con verificadores
+  estructurales. Ver `docs/assistant.md`.

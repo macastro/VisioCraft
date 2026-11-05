@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**135 / 159** funciones (85 %).
+**136 / 159** funciones (86 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@
 | Collab | Invite link | miro | `collab.invite` | ⬜ |
 | Collab | Presence | miro | `collab.presence` | ⬜ |
 | AI | Assistant (BYOK) | lucid | `ai.run` | ⬜ |
-| AI | Proposal preview | lucid | `ai.propose`, `ai.apply`, `ai.discard` | ⬜ |
+| AI | Proposal preview | lucid | `ai.propose`, `ai.apply`, `ai.discard` | ✅ |
 | AI | Graph tools | lucid | `diagram.summary`, `graph.view`, `query.shapes` | ✅ |
 | Print | Tiled printing | visio | `file.print` | ✅ |
 | Export | DXF export | visio | `file.export` | ✅ |

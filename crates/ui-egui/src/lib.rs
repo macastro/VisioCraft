@@ -7,6 +7,7 @@
 //! channel can drive it and screenshots can be taken headlessly (`headless::screenshot`).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod assistant;
 pub mod backstage;
 pub mod canvas;
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,6 +121,7 @@ pub struct VisioApp {
     pub ui: UiState,
     pub canvas: Canvas,
     pub panes: panes::PaneState,
+    pub assistant: assistant::State,
     #[cfg(not(target_arch = "wasm32"))]
     pub control: Option<control::Server>,
     fonts_set: bool,
@@ -138,6 +140,7 @@ impl VisioApp {
             ui: UiState::default(),
             canvas: Canvas::default(),
             panes: panes::PaneState::default(),
+            assistant: assistant::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             control: None,
             fonts_set: false,
@@ -272,6 +275,24 @@ impl VisioApp {
         ctx.set_visuals(if self.ui.dark { egui::Visuals::dark() } else { egui::Visuals::light() });
         #[cfg(not(target_arch = "wasm32"))]
         control::poll(self, &ctx);
+        assistant::poll(self, &ctx);
+        self.canvas.overlays = visiocraft_engine::cmd::ai::preview_outlines(&self.session)
+            .into_iter()
+            .map(|(r, kind)| {
+                let pts = vec![
+                    visiocraft_engine::doc::kurbo::Point::new(r[0], r[1]),
+                    visiocraft_engine::doc::kurbo::Point::new(r[2], r[1]),
+                    visiocraft_engine::doc::kurbo::Point::new(r[2], r[3]),
+                    visiocraft_engine::doc::kurbo::Point::new(r[0], r[3]),
+                ];
+                let (c, label) = match kind {
+                    "added" => (egui::Color32::from_rgb(0x2E, 0x8B, 0x57), "+"),
+                    "removed" => (egui::Color32::from_rgb(0xD1, 0x3B, 0x3B), "−"),
+                    _ => (egui::Color32::from_rgb(0xE0, 0x7B, 0x1F), "~"),
+                };
+                (pts, c, label.to_string())
+            })
+            .collect();
         if self.session.view.presenting.is_some() {
             panes::presentation_bar(self, ui);
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::from_gray(30))).show(ui, |ui| canvas::show(self, ui));

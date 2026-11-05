@@ -15,6 +15,7 @@ visiocraft-engine = { workspace = true }
 visiocraft-render = { workspace = true }
 visiocraft-autolayout = { workspace = true }
 visiocraft-text = { workspace = true }
+visiocraft-ai = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 serde = { workspace = true }

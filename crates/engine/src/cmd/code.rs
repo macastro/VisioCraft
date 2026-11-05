@@ -25,9 +25,43 @@ pub struct ExportParams {
     pub lang: String,
 }
 
-/// Adds every shape of `src`'s first page to the current page with fresh ids (offset by `dx`).
+/// Adds every shape of `src`'s first page to the current page with fresh ids. With `dx` > 0 the
+/// new shapes go `dx` to the right and top-aligned with the page's existing content (or the
+/// page's top), so they land in view.
 pub fn merge_page(s: &mut Session, src: &visiocraft_doc::Document, dx: f64) -> Result<Vec<ShapeId>, CmdError> {
     let Some(page) = src.pages.first() else { return Ok(vec![]) };
+    let new_top = page
+        .shapes
+        .values()
+        .filter(|x| x.parent.is_none() && !x.kind.is_one_d())
+        .map(|x| src.num(x, "PinY") + src.num(x, "Height") / 2.0)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let new_left = page
+        .shapes
+        .values()
+        .filter(|x| x.parent.is_none() && !x.kind.is_one_d())
+        .map(|x| src.num(x, "PinX") - src.num(x, "Width") / 2.0)
+        .fold(f64::INFINITY, f64::min);
+    let target_top = s
+        .page()
+        .map(|pg| {
+            let top = pg
+                .shapes
+                .values()
+                .filter(|x| x.parent.is_none())
+                .map(|x| visiocraft_doc::shape_bounds(&s.doc, pg, x).y1)
+                .fold(f64::NEG_INFINITY, f64::max);
+            if top.is_finite() { top } else { pg.height - 0.5 }
+        })
+        .unwrap_or(10.0);
+    let dy = if new_top.is_finite() { target_top - new_top } else { 0.0 };
+    let dx = if dx != 0.0 && new_left.is_finite() {
+        dx - new_left
+    } else if new_left.is_finite() {
+        0.5 - new_left.min(0.5)
+    } else {
+        0.0
+    };
     let base = s.doc.next_id;
     let max = page.shapes.keys().map(|k| k.0).max().unwrap_or(0);
     s.apply(Op::SetNextId { next: base + max + 1 })?;
@@ -44,9 +78,10 @@ pub fn merge_page(s: &mut Session, src: &visiocraft_doc::Document, dx: f64) -> R
         c.member_of = sh.member_of.map(map);
         c.begin_glue = sh.begin_glue.map(|g| visiocraft_doc::Glue { shape: map(g.shape), point: g.point });
         c.end_glue = sh.end_glue.map(|g| visiocraft_doc::Glue { shape: map(g.shape), point: g.point });
-        if dx != 0.0 && c.parent.is_none() && !c.kind.is_one_d() {
-            let x = src.num(sh, "PinX");
+        if c.parent.is_none() && !c.kind.is_one_d() {
+            let (x, y) = (src.num(sh, "PinX"), src.num(sh, "PinY"));
             c.set("PinX", x + dx);
+            c.set("PinY", y + dy);
         }
         c.computed.clear();
         let kids = std::mem::take(&mut c.children);

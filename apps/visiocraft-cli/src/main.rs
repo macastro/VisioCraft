@@ -21,6 +21,7 @@ macro_rules! say {
     }};
 }
 
+mod ai;
 mod bench;
 
 use std::io::{BufRead, Write};
@@ -218,6 +219,7 @@ fn real_main() -> Result<(), String> {
         "parity" => parity(&args),
         "mcp" => mcp(),
         "bench" => bench::run(has(&args, "--fast")),
+        "ai" => ai::main(&args),
         "corpus" => corpus(has(&args, "--subset")),
         "visual-diff" => {
             let (Some(a), Some(b)) = (pos.first(), pos.get(1)) else { return Err("usage: visual-diff a.png b.png".into()) };
