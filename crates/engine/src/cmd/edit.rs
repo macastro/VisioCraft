@@ -3,7 +3,7 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
-use visiocraft_doc::kurbo::Rect;
+use visiocraft_doc::kurbo::{BezPath, PathEl, Point, Rect, Shape as _};
 use visiocraft_doc::{Shape, ShapeId, shape_bounds};
 
 use super::{Ids, NoParams, ok};
@@ -28,6 +28,7 @@ pub fn copy(s: &mut Session, ids: &[ShapeId]) {
     }
     out.sort_by_key(|x| x.id);
     s.clipboard = out;
+    s.clipboard_page = Some(s.page);
 }
 
 /// Pastes the clipboard offset by (dx, dy); ids are remapped, glue between pasted shapes kept.
@@ -120,8 +121,36 @@ pub struct SelectByParams {
     /// Region (x0, y0, x1, y1).
     #[serde(default)]
     pub region: Option<[f64; 4]>,
+    /// With `region`: also the shapes that are only partly in it.
+    #[serde(default)]
+    pub partial: bool,
     #[serde(default)]
     pub layer: Option<u32>,
+    /// Any of these kinds (`shape`, `connector`, `group`…).
+    #[serde(default)]
+    pub kinds: Option<Vec<String>>,
+    /// In any of these layers, by number.
+    #[serde(default)]
+    pub layers: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LassoParams {
+    /// The corners of the outline, in inches.
+    pub points: Vec<[f64; 2]>,
+    /// Add to the selection instead of replacing it.
+    #[serde(default)]
+    pub add: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct PasteSpecialParams {
+    /// `shapes`, `unlinked` (without their data, link or connections), `picture`, `text` (one
+    /// text box) or `format` (only the look, on the selected shapes).
+    #[serde(rename = "as")]
+    pub how: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -162,6 +191,20 @@ pub fn filter(s: &Session, p: &SelectByParams) -> Vec<ShapeId> {
             {
                 return false;
             }
+            if let Some(k) = &p.kinds
+                && !k.iter().any(|k| format!("{:?}", sh.kind).eq_ignore_ascii_case(k))
+            {
+                return false;
+            }
+            if let Some(l) = &p.layers
+                && !l.iter().any(|l| sh.layers.contains(l))
+            {
+                return false;
+            }
+            // An area takes groups whole.
+            if region.is_some() && sh.parent.is_some() {
+                return false;
+            }
             if let Some(l) = p.layer
                 && !sh.layers.contains(&l)
             {
@@ -169,7 +212,9 @@ pub fn filter(s: &Session, p: &SelectByParams) -> Vec<ShapeId> {
             }
             if let Some(r) = region {
                 let b = shape_bounds(&s.doc, page, sh);
-                if !(r.contains(b.origin()) && r.contains(b.origin() + b.size().to_vec2())) {
+                let whole = r.contains(b.origin()) && r.contains(b.origin() + b.size().to_vec2());
+                let touches = p.partial && b.x0 <= r.x1 && b.x1 >= r.x0 && b.y0 <= r.y1 && b.y1 >= r.y0;
+                if !(whole || touches) {
                     return false;
                 }
             }
@@ -178,7 +223,135 @@ pub fn filter(s: &Session, p: &SelectByParams) -> Vec<ShapeId> {
         .collect()
 }
 
+/// The page's shapes, groups whole, entirely inside an outline.
+fn lasso(s: &Session, pts: &[[f64; 2]]) -> Vec<ShapeId> {
+    let Some(page) = s.page() else { return vec![] };
+    let mut outline = BezPath::new();
+    for (i, p) in pts.iter().enumerate() {
+        let p = Point::new(p[0], p[1]);
+        if i == 0 { outline.move_to(p) } else { outline.line_to(p) }
+    }
+    outline.close_path();
+    let around = outline.bounding_box();
+    let inside = |b: Rect, id: ShapeId| {
+        if !around.contains(b.origin()) || !around.contains(b.origin() + b.size().to_vec2()) {
+            return false;
+        }
+        let drawn = page.shape(id).map(|x| visiocraft_doc::page_path(&s.doc, page, x)).unwrap_or_default();
+        let mut all = true;
+        let mut any = false;
+        visiocraft_doc::kurbo::flatten(drawn, 0.02, |e| {
+            if let PathEl::MoveTo(p) | PathEl::LineTo(p) = e {
+                any = true;
+                all = all && outline.winding(p) != 0;
+            }
+        });
+        if any { all } else { [(b.x0, b.y0), (b.x1, b.y0), (b.x1, b.y1), (b.x0, b.y1)].iter().all(|p| outline.winding(Point::from(*p)) != 0) }
+    };
+    page.z.iter().copied().filter(|id| page.shape(*id).is_some_and(|x| inside(shape_bounds(&s.doc, page, x), *id))).collect()
+}
+
+/// What was copied, as something else.
+fn paste_special(s: &mut Session, how: &str) -> Result<serde_json::Value, CmdError> {
+    if s.clipboard.is_empty() {
+        return fail("the clipboard is empty");
+    }
+    let ids = match how {
+        "shapes" => paste(s, 0.25, -0.25)?,
+        "unlinked" => {
+            let kept = s.clipboard.clone();
+            for c in &mut s.clipboard {
+                (c.link, c.data_link, c.begin_glue, c.end_glue) = (None, None, None, None);
+            }
+            let r = paste(s, 0.25, -0.25);
+            s.clipboard = kept;
+            r?
+        }
+        "text" => {
+            let words: Vec<String> = s.clipboard.iter().map(|x| s.doc.text(x).trim().to_string()).filter(|t| !t.is_empty()).take(500).collect();
+            if words.is_empty() {
+                return fail("what was copied has no text");
+            }
+            return s.run("insert.text", &json!({"text": words.join("\n")}));
+        }
+        "format" => {
+            let from = s.clipboard.first().cloned();
+            let (Some(from), false) = (from, s.selection.is_empty()) else { return fail("select shapes first") };
+            let kept = s.painter.take();
+            s.painter = Some(super::visio::look_of(s, &from));
+            let ids: Vec<u64> = s.selection.iter().map(|i| i.0).collect();
+            let r = s.run("format.painter", &json!({"ids": ids}));
+            s.painter = kept;
+            return r;
+        }
+        "picture" => return paste_picture(s),
+        _ => return Err(CmdError::Params("as must be shapes, unlinked, picture, text or format".into())),
+    };
+    Ok(json!({"ids": ids.iter().map(|i| i.0).collect::<Vec<_>>()}))
+}
+
+/// A picture of what was copied: drawn on a page of its own that is thrown away.
+fn paste_picture(s: &mut Session) -> Result<serde_json::Value, CmdError> {
+    use base64::Engine as _;
+    let mut other = Session::with_document(visiocraft_doc::Document { pages: vec![visiocraft_doc::Page::new(1, "")], ..s.doc.clone() });
+    other.clipboard = s.clipboard.clone();
+    other.run("edit.paste", &json!({"dx": 0.0, "dy": 0.0}))?;
+    let Some(page) = other.page() else { return fail("no page") };
+    let scene = visiocraft_render::build(&other.doc, page, &visiocraft_render::SceneOptions { background: false, ..Default::default() });
+    let Some(b) = scene.content_bounds().filter(|b| b.is_finite()) else { return fail("the clipboard is empty") };
+    let b = b.inflate(0.02, 0.02);
+    let scale = (2_400.0 / b.width().max(b.height())).min(192.0);
+    let size = |v: f64| (v * scale).ceil().clamp(1.0, 2_401.0) as u32;
+    let view = visiocraft_render::View { origin: Point::new(b.x0, b.y1), scale, width: size(b.width()), height: size(b.height()) };
+    let png = visiocraft_render::rasterize(&scene, &view, None).and_then(|pm| visiocraft_render::encode_png(&pm));
+    let Some(png) = png else { return fail("the picture could not be drawn") };
+    let data = base64::engine::general_purpose::STANDARD.encode(png);
+    let c = b.center();
+    s.run("insert.image", &json!({"base64": data, "x": c.x + 0.25, "y": c.y - 0.25, "width": b.width()}))
+}
+
 pub fn register(r: &mut Registry) {
+    r.add(
+        m("edit.pasteSpecial", "Paste Special", "Pegado especial", "Home", "Clipboard")
+            .doc("Pastes what was copied as shapes, without data or links, as a picture, as text or only its look."),
+        |s, p: PasteSpecialParams| paste_special(s, &p.how),
+    );
+    r.add(
+        m("edit.pasteLink", "Paste as Hyperlink", "Pegar como hipervínculo", "Home", "Clipboard")
+            .doc("The selected shapes lead to the page of the copied shape."),
+        |s, p: Ids| {
+            let Some(from) = s.clipboard_page.and_then(|id| s.doc.page(id)).filter(|_| !s.clipboard.is_empty()) else {
+                return fail("the clipboard is empty");
+            };
+            let target = format!("page:{}", from.name);
+            let ids = s.targets(&p.ids);
+            if ids.is_empty() {
+                return fail("select shapes first");
+            }
+            for id in &ids {
+                s.run("shape.setLink", &json!({"id": id.0, "target": target}))?;
+            }
+            Ok(json!({"target": target, "shapes": ids.len()}))
+        },
+    );
+    r.add(
+        m("select.lasso", "Lasso Select", "Selección de lazo", "Home", "Editing").doc("Selects the shapes entirely inside an outline.").ro(),
+        |s, p: LassoParams| {
+            if p.points.len() < 3 || p.points.len() > 20_000 || p.points.iter().flatten().any(|v| !v.is_finite()) {
+                return Err(CmdError::Params("the outline needs three or more points".into()));
+            }
+            let found = lasso(s, &p.points);
+            if !p.add {
+                s.selection.clear();
+            }
+            for id in found {
+                if !s.selection.contains(&id) {
+                    s.selection.push(id);
+                }
+            }
+            Ok(json!({"selection": s.selection.iter().map(|i| i.0).collect::<Vec<_>>()}))
+        },
+    );
     r.add(m("edit.undo", "Undo", "Deshacer", "Home", "Undo").key("Ctrl+Z").ro(), |s, _: NoParams| {
         s.undo()?;
         ok()

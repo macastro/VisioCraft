@@ -7,6 +7,7 @@
 pub mod code;
 pub mod data;
 pub mod drawio;
+pub mod dxf;
 pub mod fuzz;
 pub mod svg;
 pub mod vcraft;

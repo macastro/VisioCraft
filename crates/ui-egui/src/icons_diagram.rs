@@ -7,7 +7,7 @@ use crate::icons::Pen;
 /// Paints a diagram icon; false when `name` isn't one.
 pub(crate) fn paint(pen: &Pen, name: &str) -> bool {
     let (c, a) = (pen.c, pen.a);
-    let soft = a.linear_multiply(0.18);
+    let soft = pen.tint();
     match name {
         "pointer" => {
             pen.fill(&[(5.0, 3.0), (5.0, 16.0), (8.5, 12.5), (11.0, 17.5), (13.0, 16.5), (10.5, 11.5), (15.0, 11.5)], c);
@@ -52,7 +52,7 @@ pub(crate) fn paint(pen: &Pen, name: &str) -> bool {
             pen.frect(12.5, 12.0, 16.5, 15.0, a);
         }
         "sticky" => {
-            pen.fill(&[(3.0, 3.0), (17.0, 3.0), (17.0, 13.0), (13.0, 17.0), (3.0, 17.0)], Color32::from_rgb(0xF6, 0xD8, 0x5A));
+            pen.fill(&[(3.0, 3.0), (17.0, 3.0), (17.0, 13.0), (13.0, 17.0), (3.0, 17.0)], pen.yellow().gamma_multiply(0.75));
             pen.closed(&[(3.0, 3.0), (17.0, 3.0), (17.0, 13.0), (13.0, 17.0), (3.0, 17.0)], c);
             pen.line(&[(13.0, 17.0), (13.0, 13.0), (17.0, 13.0)]);
         }
@@ -67,11 +67,11 @@ pub(crate) fn paint(pen: &Pen, name: &str) -> bool {
             pen.lines(6.5, 15.0, &[8.0, 11.0]);
         }
         "mindmap" => {
-            pen.frect(7.0, 8.0, 13.0, 12.0, a);
-            for (x, y) in [(3.0, 4.0), (17.0, 4.0), (3.0, 16.0), (17.0, 16.0)] {
+            for (x, y) in [(3.5, 4.5), (16.5, 4.5), (3.5, 15.5), (16.5, 15.5)] {
                 pen.line(&[(10.0, 10.0), (x, y)]);
-                pen.fcircle(x, y, 1.5, c);
+                pen.fcircle(x, y, 2.0, a);
             }
+            pen.fcircle(10.0, 10.0, 3.6, c);
         }
         "vote" => {
             pen.fcircle(7.0, 8.0, 2.5, a);
@@ -146,9 +146,8 @@ pub(crate) fn paint(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(2.5, 14.0), (10.0, 18.0), (17.5, 14.0)], a);
         }
         "pageAdd" => {
-            pen.page(3.0, 2.5, 14.0, 17.5);
-            pen.line_c(&[(15.5, 11.0), (15.5, 18.0)], a);
-            pen.line_c(&[(12.0, 14.5), (19.0, 14.5)], a);
+            pen.page(3.0, 2.0, 14.0, 17.0);
+            pen.plus_badge();
         }
         "background" => {
             pen.frect(5.0, 2.5, 17.5, 14.0, soft);

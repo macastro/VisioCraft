@@ -27,6 +27,8 @@ serde_json = { workspace = true }
 schemars = { workspace = true }
 thiserror = { workspace = true }
 base64 = "0.22"
+# Old text files (Windows code pages) and dictionaries that say their encoding.
+encoding_rs = "0.8"
 
 [dev-dependencies]
 wat = "1"

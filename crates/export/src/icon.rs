@@ -43,7 +43,7 @@ fn icon_document() -> Document {
         (0.73, 0.5, true),
         (0.73, 0.42, false),
     ];
-    let mut sec = GeomSection { rows: Vec::new(), no_fill: true, no_line: false };
+    let mut sec = GeomSection { rows: Vec::new(), no_fill: true, no_line: false, shade: 0 };
     for (i, (x, y, mv)) in pts.iter().enumerate() {
         sec.rows.push(if *mv { RowKind::MoveTo } else { RowKind::LineTo });
         lines.cells.insert(geom_cell(1, "X", i + 1), Cell::value(*x));

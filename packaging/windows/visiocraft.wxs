@@ -26,7 +26,12 @@
         </Component>
         <Component Id="Licenses" Guid="*">
           <File Id="LicenseMit" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
-          <File Id="LicenseApache" Source="$(var.BinDir)\LICENSE-APACHE" />
+        </Component>
+        <Component Id="LicenseApacheFile" Guid="*">
+          <File Id="LicenseApache" Source="$(var.BinDir)\LICENSE-APACHE" KeyPath="yes" />
+        </Component>
+        <Component Id="AttributionFile" Guid="*">
+          <File Id="Attribution" Source="$(var.BinDir)\ATTRIBUTION.md" KeyPath="yes" />
         </Component>
         <Component Id="Associations" Guid="*">
           <RegistryValue Root="HKLM" Key="Software\VisioCraft" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
@@ -62,6 +67,8 @@
       <ComponentRef Id="CliExe" />
       <ComponentRef Id="ServerExe" />
       <ComponentRef Id="Licenses" />
+      <ComponentRef Id="LicenseApacheFile" />
+      <ComponentRef Id="AttributionFile" />
       <ComponentRef Id="Associations" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>

@@ -109,6 +109,7 @@ pub fn register(r: &mut Registry) {
             }
             let doc = visiocraft_formats::code::to_document(&spec);
             let mut dx = 0.0;
+            let mut before = super::data::present(s);
             if p.replace {
                 let ids: Vec<ShapeId> = s.page().map(|pg| pg.z.iter().copied().collect()).unwrap_or_default();
                 for id in ids {
@@ -116,6 +117,7 @@ pub fn register(r: &mut Registry) {
                         s.apply(Op::RemoveShape { page: s.page, id })?;
                     }
                 }
+                before.clear();
             } else if let Some(pg) = s.page() {
                 let right = pg
                     .shapes
@@ -133,6 +135,7 @@ pub fn register(r: &mut Registry) {
                 s.apply(Op::SetDoc { part: crate::DocPart::Meta, value: serde_json::to_value(meta).unwrap_or_default() })?;
             }
             let added = merge_page(s, &doc, dx)?;
+            super::data::settle(s, &before)?;
             s.selection = added.clone();
             Ok(json!({"kind": spec.kind, "nodes": spec.nodes.len(), "edges": spec.edges.len(), "shapes": added.len()}))
         },

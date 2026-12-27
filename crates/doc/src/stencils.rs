@@ -3,6 +3,8 @@
 //! basics). Geometry is written as shape-sheet formulas in terms of `Width`/`Height`, so every
 //! master is parametric. Nothing here is traced from any product's stencils (plan §2.2, §3.5).
 
+mod more;
+
 use crate::cell::names;
 use crate::shape::{ContainerKind, GeomSection, RowKind, Shape, ShapeId, ShapeKind, geom_cell};
 use crate::{Master, parse_literal};
@@ -57,7 +59,7 @@ impl B {
     fn geom(mut self, rows: &[Row<'_>], no_fill: bool) -> B {
         let sections = self.m.shape.geometry.get_or_insert_with(Vec::new);
         let s = sections.len() + 1;
-        let mut sec = GeomSection { rows: Vec::new(), no_fill, no_line: false };
+        let mut sec = GeomSection { rows: Vec::new(), no_fill, no_line: false, shade: 0 };
         for (ri, (kind, params)) in rows.iter().enumerate() {
             sec.rows.push(*kind);
             for (p, v) in kind.params().iter().zip(params.iter()) {
@@ -128,6 +130,15 @@ fn stadium(b: B) -> B {
         ],
         false,
     )
+}
+
+/// The name goes under the drawing, as in network and process diagrams.
+fn under(b: B) -> B {
+    b.cell("TxtPinX", "=Width*0.5")
+        .cell("TxtPinY", "=-0.26")
+        .cell("TxtWidth", "=Width+0.9")
+        .cell("TxtHeight", "=0.5")
+        .cell(names::VERTICAL_ALIGN, "0")
 }
 
 fn rounded(b: B, r: &str) -> B {
@@ -300,6 +311,11 @@ fn basic() -> Vec<Master> {
             .done(),
         master("basic.callout", s, "Callout", "Globo", "note", 1.5, 0.8)
             .poly(&[(0.0, 0.25), (0.15, 0.25), (0.05, 0.0), (0.35, 0.25), (1.0, 0.25), (1.0, 1.0), (0.0, 1.0)], false)
+            // Inside the box, not over its tail.
+            .cell("TxtPinX", "=Width*0.5")
+            .cell("TxtPinY", "=Height*0.625")
+            .cell("TxtWidth", "=Width")
+            .cell("TxtHeight", "=Height*0.75")
             .cell(names::FILL_FOREGND, "#FFF6D5")
             .text("Nota")
             .kw(&["callout", "globo", "nota", "annotation"])
@@ -363,7 +379,7 @@ fn containers() -> Vec<Master> {
 fn bpmn() -> Vec<Master> {
     let s = "bpmn";
     let event = |id: &str, name: &str, es: &str, role: &str, weight: &str| {
-        master(id, s, name, es, role, 0.45, 0.45).ellipse().sides().cell(names::LINE_WEIGHT, weight).done()
+        under(master(id, s, name, es, role, 0.45, 0.45)).ellipse().sides().cell(names::LINE_WEIGHT, weight).done()
     };
     vec![
         rounded(master("bpmn.task", s, "Task", "Tarea", "task", 1.2, 0.8), "=MIN(Width,Height)*0.12").sides().kw(&["activity", "actividad"]).done(),
@@ -386,12 +402,12 @@ fn bpmn() -> Vec<Master> {
             .done(),
         event("bpmn.startEvent", "Start event", "Evento de inicio", "start", "0.01"),
         event("bpmn.endEvent", "End event", "Evento de fin", "end", "0.04"),
-        master("bpmn.intermediateEvent", s, "Intermediate event", "Evento intermedio", "event", 0.45, 0.45)
+        under(master("bpmn.intermediateEvent", s, "Intermediate event", "Evento intermedio", "event", 0.45, 0.45))
             .ellipse()
             .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.9", "=Height*0.5", "=Width*0.5", "=Height*0.9"])], true)
             .sides()
             .done(),
-        master("bpmn.exclusiveGateway", s, "Exclusive gateway", "Compuerta exclusiva", "gateway", 0.6, 0.6)
+        under(master("bpmn.exclusiveGateway", s, "Exclusive gateway", "Compuerta exclusiva", "gateway", 0.6, 0.6))
             .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
             .geom(
                 &[
@@ -405,7 +421,7 @@ fn bpmn() -> Vec<Master> {
             .sides()
             .kw(&["xor"])
             .done(),
-        master("bpmn.parallelGateway", s, "Parallel gateway", "Compuerta paralela", "gateway", 0.6, 0.6)
+        under(master("bpmn.parallelGateway", s, "Parallel gateway", "Compuerta paralela", "gateway", 0.6, 0.6))
             .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
             .geom(
                 &[
@@ -419,17 +435,17 @@ fn bpmn() -> Vec<Master> {
             .sides()
             .kw(&["and", "fork", "join"])
             .done(),
-        master("bpmn.dataObject", s, "Data object", "Objeto de datos", "data", 0.5, 0.65)
+        under(master("bpmn.dataObject", s, "Data object", "Objeto de datos", "data", 0.5, 0.65))
             .poly(&[(0.0, 0.0), (1.0, 0.0), (1.0, 0.75), (0.75, 1.0), (0.0, 1.0)], false)
             .sides()
             .done(),
-        master("bpmn.inclusiveGateway", s, "Inclusive gateway", "Compuerta inclusiva", "gateway", 0.6, 0.6)
+        under(master("bpmn.inclusiveGateway", s, "Inclusive gateway", "Compuerta inclusiva", "gateway", 0.6, 0.6))
             .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
             .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.72", "=Height*0.5", "=Width*0.5", "=Height*0.72"])], true)
             .sides()
             .kw(&["or"])
             .done(),
-        master("bpmn.eventGateway", s, "Event-based gateway", "Compuerta basada en eventos", "gateway", 0.6, 0.6)
+        under(master("bpmn.eventGateway", s, "Event-based gateway", "Compuerta basada en eventos", "gateway", 0.6, 0.6))
             .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
             .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.75", "=Height*0.5", "=Width*0.5", "=Height*0.75"])], true)
             .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.7", "=Height*0.5", "=Width*0.5", "=Height*0.7"])], true)
@@ -446,7 +462,7 @@ fn bpmn() -> Vec<Master> {
             )
             .sides()
             .done(),
-        master("bpmn.complexGateway", s, "Complex gateway", "Compuerta compleja", "gateway", 0.6, 0.6)
+        under(master("bpmn.complexGateway", s, "Complex gateway", "Compuerta compleja", "gateway", 0.6, 0.6))
             .poly(&[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)], false)
             .geom(
                 &[
@@ -463,7 +479,7 @@ fn bpmn() -> Vec<Master> {
             )
             .sides()
             .done(),
-        master("bpmn.timerEvent", s, "Timer event", "Evento de temporizador", "event", 0.45, 0.45)
+        under(master("bpmn.timerEvent", s, "Timer event", "Evento de temporizador", "event", 0.45, 0.45))
             .ellipse()
             .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.9", "=Height*0.5", "=Width*0.5", "=Height*0.9"])], true)
             .geom(&[(RowKind::Ellipse, &["=Width*0.5", "=Height*0.5", "=Width*0.78", "=Height*0.5", "=Width*0.5", "=Height*0.78"])], true)
@@ -474,7 +490,7 @@ fn bpmn() -> Vec<Master> {
             .sides()
             .kw(&["clock", "reloj", "time"])
             .done(),
-        master("bpmn.messageEvent", s, "Message event", "Evento de mensaje", "event", 0.45, 0.45)
+        under(master("bpmn.messageEvent", s, "Message event", "Evento de mensaje", "event", 0.45, 0.45))
             .ellipse()
             .geom(
                 &[
@@ -492,7 +508,7 @@ fn bpmn() -> Vec<Master> {
             .sides()
             .kw(&["mail", "correo", "envelope"])
             .done(),
-        master("bpmn.errorEndEvent", s, "Error end event", "Evento de fin con error", "end", 0.45, 0.45)
+        under(master("bpmn.errorEndEvent", s, "Error end event", "Evento de fin con error", "end", 0.45, 0.45))
             .ellipse()
             .cell(names::LINE_WEIGHT, "0.04")
             .geom(
@@ -510,7 +526,7 @@ fn bpmn() -> Vec<Master> {
             .cell(names::LINE_WEIGHT, "0.04")
             .sides()
             .done(),
-        master("bpmn.dataStore", s, "Data store", "Almacén de datos", "data", 0.7, 0.6)
+        under(master("bpmn.dataStore", s, "Data store", "Almacén de datos", "data", 0.7, 0.6))
             .geom(
                 &[
                     (MoveTo, &["0", "=Height*0.85"]),
@@ -759,7 +775,7 @@ fn org_mind() -> Vec<Master> {
 fn network() -> Vec<Master> {
     let s = "network";
     vec![
-        master("net.server", s, "Server", "Servidor", "device", 0.6, 1.0)
+        under(master("net.server", s, "Server", "Servidor", "device", 0.6, 1.0))
             .rect()
             .geom(
                 &[
@@ -772,7 +788,7 @@ fn network() -> Vec<Master> {
             )
             .sides()
             .done(),
-        master("net.workstation", s, "Workstation", "Estación de trabajo", "device", 0.9, 0.8)
+        under(master("net.workstation", s, "Workstation", "Estación de trabajo", "device", 0.9, 0.8))
             .poly(&[(0.0, 0.3), (1.0, 0.3), (1.0, 1.0), (0.0, 1.0)], false)
             .poly(&[(0.3, 0.0), (0.7, 0.0), (0.6, 0.3), (0.4, 0.3)], false)
             .sides()
@@ -780,24 +796,24 @@ fn network() -> Vec<Master> {
         master("net.cloud", s, "Cloud", "Nube", "network", 1.4, 0.9)
             .geom(
                 &[
-                    (MoveTo, &["=Width*0.2", "=Height*0.15"]),
-                    (LineTo, &["=Width*0.8", "=Height*0.15"]),
-                    (ArcTo, &["=Width*0.85", "=Height*0.6", "=-Width*0.12"]),
-                    (ArcTo, &["=Width*0.5", "=Height*0.85", "=-Width*0.15"]),
-                    (ArcTo, &["=Width*0.15", "=Height*0.55", "=-Width*0.13"]),
-                    (ArcTo, &["=Width*0.2", "=Height*0.15", "=-Width*0.1"]),
+                    (MoveTo, &["=Width*0.2", "0"]),
+                    (LineTo, &["=Width*0.8", "0"]),
+                    (ArcTo, &["=Width*0.85", "=Height*0.53", "=-Width*0.12"]),
+                    (ArcTo, &["=Width*0.5", "=Height*0.82", "=-Width*0.15"]),
+                    (ArcTo, &["=Width*0.15", "=Height*0.47", "=-Width*0.13"]),
+                    (ArcTo, &["=Width*0.2", "0", "=-Width*0.1"]),
                 ],
                 false,
             )
             .sides()
             .kw(&["internet"])
             .done(),
-        master("net.router", s, "Router", "Enrutador", "device", 0.8, 0.5)
+        under(master("net.router", s, "Router", "Enrutador", "device", 0.8, 0.5))
             .ellipse()
             .geom(&[(MoveTo, &["=Width*0.25", "=Height*0.5"]), (LineTo, &["=Width*0.75", "=Height*0.5"])], true)
             .sides()
             .done(),
-        master("net.firewall", s, "Firewall", "Cortafuegos", "device", 0.8, 0.8)
+        under(master("net.firewall", s, "Firewall", "Cortafuegos", "device", 0.8, 0.8))
             .rect()
             .geom(
                 &[
@@ -918,11 +934,55 @@ fn whiteboard() -> Vec<Master> {
     ]
 }
 
+/// The basic shapes a gallery shows first, in this order; the rest follow as they were defined.
+const FIRST: &[&str] = &[
+    "basic.rectangle",
+    "basic.square",
+    "basic.circle",
+    "basic.ellipse",
+    "basic.rightTriangle",
+    "basic.triangle",
+    "basic.turnedTriangle",
+    "basic.pentagon",
+    "basic.hexagon",
+    "basic.heptagon",
+    "basic.octagon",
+    "basic.decagon",
+    "basic.cylinder",
+    "basic.parallelogram",
+    "basic.trapezoid",
+    "basic.rhombus",
+    "basic.cross",
+    "basic.chevron",
+    "basic.cube",
+    "basic.drop",
+    "basic.halfCircle",
+    "basic.halfEllipse",
+    "basic.cone",
+    "basic.truncatedCone",
+];
+
+/// Where a master goes in its gallery (the person's own shapes, last).
+pub fn place(id: &str) -> usize {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static PLACES: OnceLock<HashMap<String, usize>> = OnceLock::new();
+    let places = PLACES.get_or_init(|| {
+        let ids = all().into_iter().map(|m| m.id).filter(|id| !FIRST.contains(&id.as_str()));
+        FIRST.iter().map(|f| f.to_string()).chain(ids).enumerate().map(|(i, id)| (id, i)).collect()
+    });
+    places.get(id).copied().unwrap_or(usize::MAX)
+}
+
 /// Every built-in master.
 pub fn all() -> Vec<Master> {
     let mut v = Vec::new();
     v.extend(flowchart());
     v.extend(basic());
+    v.extend(more::basic());
+    v.extend(more::arrows());
+    v.extend(more::decorative());
+    v.extend(more::math());
     v.extend(containers());
     v.extend(bpmn());
     v.extend(uml());
@@ -938,6 +998,9 @@ pub fn all() -> Vec<Master> {
 pub const STENCILS: &[(&str, &str, &str)] = &[
     ("flowchart", "Basic flowchart", "Flujograma básico"),
     ("basic", "Basic shapes", "Formas básicas"),
+    ("arrows", "Arrow shapes", "Formas de flecha"),
+    ("decorative", "Decorative shapes", "Formas decorativas"),
+    ("math", "Math and chart shapes", "Formas matemáticas y gráficos"),
     ("containers", "Containers and lanes", "Contenedores y carriles"),
     ("bpmn", "BPMN 2.0", "BPMN 2.0"),
     ("uml", "UML", "UML"),

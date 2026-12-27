@@ -20,6 +20,9 @@ pub struct NewParams {
 #[serde(deny_unknown_fields)]
 pub struct PathParams {
     pub path: String,
+    /// The encoding of a text file that doesn't tell it (`windows-1251`…; default Western).
+    #[serde(default)]
+    pub encoding: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -41,6 +44,9 @@ pub struct ExportParams {
     /// Which page (default the current one; PDF: every foreground page).
     #[serde(default)]
     pub page: Option<u32>,
+    /// SVG: also keep the drawing of the page inside, so that VisioCraft can open it whole.
+    #[serde(default)]
+    pub drawing: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -155,8 +161,30 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), CmdError> {
 
 /// Replaces the session's document.
 pub fn replace_document(s: &mut Session, doc: visiocraft_doc::Document, path: Option<String>) {
-    *s = Session { path, user: std::mem::take(&mut s.user), view: s.view.clone(), ..Session::with_document(doc) };
+    *s = Session {
+        path,
+        user: std::mem::take(&mut s.user),
+        view: s.view.clone(),
+        spell: std::mem::take(&mut s.spell),
+        undo_limit: s.undo_limit,
+        automation: s.automation,
+        plugins: std::mem::take(&mut s.plugins),
+        plugins_off: std::mem::take(&mut s.plugins_off),
+        ..Session::with_document(doc)
+    };
     s.reset_history();
+}
+
+/// A diagram read from code starts at the top of the page, which grows if it does not fit.
+fn place_code(doc: visiocraft_doc::Document, name: &str) -> Result<visiocraft_doc::Document, CmdError> {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "mmd" | "mermaid" | "puml" | "plantuml" | "pu" | "dot" | "gv") {
+        return Ok(doc);
+    }
+    let mut s = Session::with_document(doc);
+    super::data::settle(&mut s, &Default::default())?;
+    super::graphics::auto_size(&mut s)?;
+    Ok(s.doc)
 }
 
 /// Bytes of the document in a format (by extension).
@@ -165,7 +193,34 @@ pub fn serialize(s: &Session, format: &str) -> Result<Vec<u8>, CmdError> {
     crate::cmd::io::write_any(&name, &s.doc, s.page)
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PropertiesParams {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
 pub fn register(r: &mut Registry) {
+    r.add(
+        m("file.properties", "Properties", "Propiedades", "File", "").doc("Title, author and description of the drawing (what is left out stays)."),
+        |s, p: PropertiesParams| {
+            let mut meta = s.doc.meta.clone();
+            for (to, v) in [(&mut meta.title, p.title), (&mut meta.author, p.author), (&mut meta.description, p.description)] {
+                if let Some(v) = v {
+                    *to = v.trim().chars().take(2000).collect();
+                }
+            }
+            let shown = json!({"title": meta.title, "author": meta.author, "description": meta.description});
+            if meta != s.doc.meta {
+                s.apply(crate::Op::SetDoc { part: crate::DocPart::Meta, value: serde_json::to_value(meta).unwrap_or_default() })?;
+            }
+            Ok(shown)
+        },
+    );
     r.add(m("file.new", "New", "Nuevo", "File", "").key("Ctrl+N").ro(), |s, p: NewParams| {
         let doc = crate::sample::template(p.template.as_deref().unwrap_or("blank")).ok_or_else(|| CmdError::Params("unknown template".into()))?;
         replace_document(s, doc, None);
@@ -173,8 +228,8 @@ pub fn register(r: &mut Registry) {
     });
     r.add(m("file.open", "Open", "Abrir", "File", "").key("Ctrl+O").ro(), |s, p: PathParams| {
         let bytes = read_file(&p.path)?;
-        let doc = crate::cmd::io::read_any(&p.path, &bytes)?;
-        replace_document(s, doc, Some(p.path));
+        let doc = crate::cmd::io::read_as(&p.path, &bytes, p.encoding.as_deref())?;
+        replace_document(s, place_code(doc, &p.path)?, Some(p.path));
         Ok(json!({"pages": s.doc.pages.len(), "shapes": s.doc.shape_count()}))
     });
     r.add(m("file.load", "Load from data", "Cargar desde datos", "", "").ro(), |s, p: LoadParams| {
@@ -185,7 +240,7 @@ pub fn register(r: &mut Registry) {
             p.data.into_bytes()
         };
         let doc = crate::cmd::io::read_any(&p.name, &bytes)?;
-        replace_document(s, doc, None);
+        replace_document(s, place_code(doc, &p.name)?, None);
         Ok(json!({"pages": s.doc.pages.len(), "shapes": s.doc.shape_count()}))
     });
     r.add(m("file.save", "Save", "Guardar", "File", "").key("Ctrl+S").ro(), |s, p: SaveParams| {
@@ -206,7 +261,7 @@ pub fn register(r: &mut Registry) {
                 let pg = s.doc.page(page).ok_or_else(|| CmdError::Failed(format!("no page {page}")))?;
                 visiocraft_export::png(&s.doc, pg, p.dpi.unwrap_or(150.0)).ok_or_else(|| CmdError::Failed("could not render".into()))?
             } else {
-                crate::cmd::io::write_any(&p.path, &s.doc, page)?
+                crate::cmd::io::write_with(&p.path, &s.doc, page, p.drawing)?
             };
             write_file(&p.path, &bytes)?;
             Ok(json!({"path": p.path, "bytes": bytes.len()}))

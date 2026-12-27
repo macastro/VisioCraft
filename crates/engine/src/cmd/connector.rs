@@ -56,6 +56,7 @@ pub fn connect(s: &mut Session, p: &ConnectParams) -> Result<ShapeId, CmdError> 
     if let Some(st) = &p.style {
         set_style(s, id, st)?;
     }
+    super::format::themed(s, id)?;
     Ok(id)
 }
 
@@ -117,6 +118,42 @@ fn parse_end(e: &str) -> Result<End, CmdError> {
     }
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SplitParams {
+    /// The shape that was put over a connector.
+    pub shape: u64,
+}
+
+/// A shape put over a connector goes in the middle of it: A → B becomes A → shape → B.
+fn split(s: &mut Session, id: ShapeId) -> Result<Option<ShapeId>, CmdError> {
+    let Some(page) = s.page() else { return Ok(None) };
+    let Some(sh) = page.shape(id).filter(|x| x.kind == ShapeKind::Shape && x.parent.is_none()) else { return Ok(None) };
+    let joined = |c: &visiocraft_doc::Shape, to: ShapeId| [c.begin_glue, c.end_glue].iter().flatten().any(|g| g.shape == to);
+    let lines: Vec<&visiocraft_doc::Shape> = page.shapes.values().filter(|c| c.kind.is_one_d()).collect();
+    // One already connected was moved, not inserted.
+    if lines.iter().any(|c| joined(c, id)) {
+        return Ok(None);
+    }
+    let b = visiocraft_doc::shape_bounds(&s.doc, page, sh);
+    let near = b.width().min(b.height()) * 0.3;
+    let cut = lines.iter().find_map(|c| {
+        let (from, to) = (c.begin_glue?, c.end_glue?);
+        let path = visiocraft_doc::page_path(&s.doc, page, c);
+        (from.shape != to.shape && visiocraft_doc::distance_to_path(&path, b.center()) <= near).then(|| (c.id, to, c.master.clone(), (*c).clone()))
+    });
+    let Some((line, to, master, was)) = cut else { return Ok(None) };
+    s.apply(Op::SetGlue { page: s.page, id: line, end: End::End, glue: Some(Glue { shape: id, point: None }) })?;
+    let master = master.filter(|m| s.doc.masters.get(m).is_some_and(|m| m.shape.kind == ShapeKind::Connector));
+    let new = connect(s, &ConnectParams { from: id.0, to: to.shape.0, text: None, master, style: None, from_point: None, to_point: to.point })?;
+    // Only what was changed in the other half: the rest goes on following the theme.
+    let look = super::visio::look_of(s, &was).into_iter().filter_map(|(n, _)| was.cells.get(&n).cloned().map(|c| (n, Some(c)))).collect();
+    s.apply(Op::SetCells { page: s.page, id: new, cells: look })?;
+    let route = s.doc.num(&was, names::ROUTE_STYLE);
+    s.set_nums(new, &[(names::ROUTE_STYLE, route)])?;
+    Ok(Some(new))
+}
+
 pub fn register(r: &mut Registry) {
     r.add(
         m("connector.add", "Connect shapes", "Conectar formas", "Home", "Tools")
@@ -152,6 +189,11 @@ pub fn register(r: &mut Registry) {
         }
         ok()
     });
+    r.add(
+        m("connector.split", "Split connector", "Dividir conector", "", "")
+            .doc("Puts a shape in the middle of the connector it is over, if it is over one."),
+        |s, p: SplitParams| Ok(json!({"connector": split(s, ShapeId(p.shape))?.map(|c| c.0)})),
+    );
     r.add(m("connector.setStyle", "Connector style", "Estilo de conector", "Design", "Layout"), |s, p: StyleParams| {
         let ids: Vec<ShapeId> = s.targets(&p.ids).into_iter().filter(|i| s.shape(*i).is_some_and(|x| x.kind.is_one_d())).collect();
         for id in ids {

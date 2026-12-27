@@ -135,7 +135,19 @@ fn color_value(v: &str) -> CellValue {
 }
 
 fn is_color(name: &str) -> bool {
-    matches!(name, "LineColor" | "FillForegnd" | "FillBkgnd" | "Char.Color" | "ShdwForegnd" | "TextBkgnd")
+    matches!(
+        name,
+        "LineColor"
+            | "FillForegnd"
+            | "FillBkgnd"
+            | "Char.Color"
+            | "ShdwForegnd"
+            | "TextBkgnd"
+            | "GlowColor"
+            | "BevelDepthColor"
+            | "BevelContourColor"
+            | "GradientStopColor"
+    )
 }
 
 /// A `<Cell>` → our cell.
@@ -196,7 +208,7 @@ fn setf(cell: &str, formula: &str) -> String {
 
 /// Section names we model; others are kept as raw XML.
 fn modelled_section(n: &str) -> bool {
-    matches!(n, "Geometry" | "Connection" | "Property" | "User" | "Character" | "Paragraph" | "Control" | "Actions")
+    matches!(n, "Geometry" | "Connection" | "Property" | "User" | "Character" | "Paragraph" | "Control" | "Actions" | "FillGradient" | "LineGradient")
 }
 
 /// Reads a shape element's cells, sections and text into `sh` (overlaying what it has).
@@ -345,6 +357,17 @@ fn read_section(n: &str, sec: &Element, sh: &mut Shape, preserved: &mut String) 
                 sh.connections = Some(count);
             } else {
                 sh.controls = Some(count);
+            }
+        }
+        "FillGradient" | "LineGradient" => {
+            for (i, r) in sec.children_named("Row").enumerate().take(10) {
+                for c in r.children_named("Cell") {
+                    if let Some(p) = c.attr("N")
+                        && let Some(cell) = cell_of(p, c)
+                    {
+                        sh.cells.insert(format!("{n}.{p}{}", i + 1), cell);
+                    }
+                }
             }
         }
         "Actions" => read_actions(sec, sh),
@@ -686,6 +709,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, FormatError> {
                     (Some("PageHeight"), Some(v)) => page.height = v.max(0.1),
                     (Some("PageScale"), Some(v)) if v > 0.0 => page.scale.page = v,
                     (Some("DrawingScale"), Some(v)) if v > 0.0 => page.scale.drawing = v,
+                    (Some("AvoidPageBreaks"), Some(v)) => page.avoid_breaks = v != 0.0,
                     _ => {}
                 }
             }
@@ -724,7 +748,35 @@ pub fn read(bytes: &[u8]) -> Result<Document, FormatError> {
         doc.preserved_parts.push(("@content-types".into(), b64(ct)));
     }
     doc.meta.title = pkg.xml("docProps/core.xml").ok().and_then(|x| x.child("title").map(|t| t.text())).unwrap_or_default();
+    doc.theme = theme_of(&doc);
     Ok(doc)
+}
+
+/// The theme of a drawing of ours. The format has no place for it, but each shape that follows
+/// it carries the colours it had: without this they would change to those of the default theme.
+fn theme_of(doc: &Document) -> visiocraft_doc::Theme {
+    use visiocraft_doc::names;
+    let seen = |cell: &str, key: &str| {
+        let formula = format!("THEMEVAL(\"{key}\")");
+        let mut shapes = doc.pages.iter().flat_map(|p| p.shapes.values());
+        shapes.find_map(|s| s.cells.get(cell).filter(|c| c.formula.as_deref() == Some(formula.as_str())).map(|c| c.value.text()))
+    };
+    let (fill, line, text) = (seen(names::FILL_FOREGND, "fill"), seen(names::LINE_COLOR, "line"), seen(names::CHAR_COLOR, "text"));
+    if fill.is_none() && line.is_none() && text.is_none() {
+        return Default::default();
+    }
+    let same = |a: &Option<String>, b: &str| a.as_ref().is_none_or(|a| a.eq_ignore_ascii_case(b));
+    let all = visiocraft_doc::themes().into_iter().flat_map(|t| (0..4).map(move |n| t.variant(n)));
+    all.into_iter().find(|t| same(&fill, &t.fill) && same(&line, &t.line) && same(&text, &t.text)).unwrap_or_else(|| {
+        let base = visiocraft_doc::Theme::default();
+        visiocraft_doc::Theme {
+            name: "Archivo".into(),
+            fill: fill.unwrap_or(base.fill),
+            line: line.unwrap_or(base.line),
+            text: text.unwrap_or(base.text),
+            ..Default::default()
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -772,6 +824,7 @@ struct Buckets<'a> {
     users: BTreeMap<String, (Cell, Option<CellValue>)>,
     conns: Points<'a>,
     ctrls: Points<'a>,
+    stops: BTreeMap<(&'static str, usize), Cells>,
     geo: BTreeMap<(usize, usize), Cells>,
     actions: BTreeMap<usize, BTreeMap<String, Cell>>,
 }
@@ -811,6 +864,12 @@ fn bucket_cells<'a>(sh: &Shape, out: &mut String) -> Buckets<'a> {
             if let Ok(i) = i.parse::<usize>() {
                 b.ctrls.entry(i).or_default().push((if p == "X" { "X" } else { "Y" }, c.clone(), computed));
             }
+        } else if let Some((sec, rest)) = ["FillGradient", "LineGradient"].into_iter().find_map(|p| Some((p, n.strip_prefix(p)?.strip_prefix('.')?)))
+        {
+            let name = rest.trim_end_matches(|c: char| c.is_ascii_digit());
+            if let Some(Ok(i)) = rest.get(name.len()..).map(str::parse::<usize>) {
+                b.stops.entry((sec, i)).or_default().push((name.to_string(), c.clone(), computed));
+            }
         } else if let Some(rest) = n.strip_prefix("Geometry") {
             // Geometry{s}.{P}{r}
             if let Some((s, pr)) = rest.split_once('.') {
@@ -829,7 +888,7 @@ fn bucket_cells<'a>(sh: &Shape, out: &mut String) -> Buckets<'a> {
 
 /// Groups a shape's cells into singleton cells and sections.
 fn shape_cells_xml(sh: &Shape, out: &mut String) {
-    let Buckets { chars, paras, props, mut users, conns, ctrls, geo, actions } = bucket_cells(sh, out);
+    let Buckets { chars, paras, props, mut users, conns, ctrls, stops, geo, actions } = bucket_cells(sh, out);
     // Command actions (VisioCraft's own) ride in User rows; Visio sees a harmless no-op action.
     for (i, a) in &actions {
         for f in ["Cmd", "Params"] {
@@ -853,6 +912,19 @@ fn shape_cells_xml(sh: &Shape, out: &mut String) {
         out.push_str("<Section N=\"Paragraph\"><Row IX=\"0\">");
         row(out, &paras);
         out.push_str("</Row></Section>");
+    }
+    for sec in ["FillGradient", "LineGradient"] {
+        let rows: Vec<_> = stops.iter().filter(|(k, _)| k.0 == sec).collect();
+        if rows.is_empty() || preserved.contains(&format!("N=\"{sec}\"")) {
+            continue;
+        }
+        out.push_str(&format!("<Section N=\"{sec}\">"));
+        for (k, cells) in rows {
+            out.push_str(&format!("<Row IX=\"{}\">", k.1.saturating_sub(1)));
+            row(out, cells);
+            out.push_str("</Row>");
+        }
+        out.push_str("</Section>");
     }
     if !props.is_empty() {
         out.push_str("<Section N=\"Property\">");
@@ -1210,13 +1282,18 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, FormatError> {
             fmt_num(p.scale.page),
             fmt_num(p.scale.drawing)
         ));
+        if p.avoid_breaks {
+            sheet.push_str("<Cell N=\"AvoidPageBreaks\" V=\"1\"/>");
+        }
         if p.infinite {
             sheet.push_str("<Section N=\"User\"><Row N=\"vcInfinite\"><Cell N=\"Value\" V=\"1\"/></Row></Section>");
         }
         if let Some(ps) = p.preserved_xml.as_deref().and_then(|x| parse(x).ok()) {
             for c in ps.children.iter() {
                 if let Node::Element(e) = c {
-                    if e.local() == "Cell" && matches!(e.attr("N"), Some("PageWidth" | "PageHeight" | "PageScale" | "DrawingScale")) {
+                    if e.local() == "Cell"
+                        && matches!(e.attr("N"), Some("PageWidth" | "PageHeight" | "PageScale" | "DrawingScale" | "AvoidPageBreaks"))
+                    {
                         continue;
                     }
                     if e.local() == "Section" && e.attr("N") == Some("User") && e.children_named("Row").any(|r| r.attr("N") == Some("vcInfinite")) {

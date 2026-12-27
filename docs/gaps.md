@@ -1,13 +1,14 @@
 # Brechas conocidas (priorizadas)
 
 Lo que falta o es parcial, con lo que haría falta para cerrarlo. El catálogo de paridad
-(`docs/parity-checklist.md`, 169/169) mide **nuestro** catálogo de las funciones más usadas de Visio,
+(`docs/parity-checklist.md`, 210/210) mide **nuestro** catálogo de las funciones más usadas de Visio,
 Miro y Lucidchart; no es la lista completa de esos productos.
 
 ## Alta
-1. **Instaladores de Windows y macOS sin probar aquí.** El `.msi` (WiX) y el `.app`/`.dmg` se
-   construyen y prueban en el flujo `release` (`windows-latest`, `macos-latest`); en este entorno
-   solo se probó Linux (`cargo xtask dist-test linux`). Primera ejecución del flujo: revisar.
+1. **Instalador de macOS sin probar y el de Windows sin instalar.** El `.msi` y el `.zip` se construyen y firman en
+   Windows con un certificado autofirmado, y lo extraído del `.msi` funciona; falta instalarlo y desinstalarlo en un
+   equipo limpio, y un certificado de una entidad reconocida para que Windows no avise. El `.app`/`.dmg` solo se
+   construye en el flujo `release`.
 2. **Métricas del asistente con modelos reales.** El banco `ai-eval` (40 tareas) corre con el
    transporte guionizado; falta medir con claves reales por proveedor (D-5/D-6: sin claves aquí).
 3. **macOS: abrir desde Finder.** `winit` no entrega el evento de Apple «abrir documento»: la app se
@@ -19,11 +20,13 @@ Miro y Lucidchart; no es la lista completa de esos productos.
    fusión de texto carácter a carácter); `page.add` concurrente puede chocar en id de página;
    carriles de ids para 120 colaboradores simultáneos; sin TLS propio (usar `wss://` tras un proxy
    inverso); tokens de invitación en claro en `--data`; la compilación web no tiene cliente en vivo.
-5. **PDF con imágenes:** las imágenes incrustadas se dibujan como un recuadro gris en PDF (sí salen
-   en SVG/PNG). Falta un `XObject` de imagen.
-6. **DXF solo de exportación.** Importar DXF (entidades LINE/LWPOLYLINE/ARC/TEXT) queda pendiente.
+5. **Efectos de forma:** con perspectiva, el texto se inclina pero no converge; DXF exporta solo el contorno;
+   los degradados con más de dos paradas se dibujan y se conservan, pero el panel edita la primera y la última.
+6. **CAD solo en DXF.** Insertar › Dibujo de CAD lee líneas, polilíneas, arcos, círculos, elipses, splines,
+   bloques y textos; faltan DWG, sombreados y cotas del original.
 7. **Ortografía:** no se distribuye diccionario; se usan los del sistema (`/usr/share/dict`,
-   hunspell, `VISIOCRAFT_DICT`) con flexiones simples; sin sugerencias.
+   hunspell, `VISIOCRAFT_DICT`) con flexiones simples, y los `.dic` que se
+   añadan en Opciones › Revisión.
 8. **Texto enriquecido:** varias secciones `Character`/`Paragraph` de un VSDX se conservan y se
    escriben de vuelta, pero se dibujan con el formato de la primera.
 9. **Accesibilidad:** AccessKit en escritorio; el lienzo anuncia la selección y Tab recorre las
@@ -31,9 +34,18 @@ Miro y Lucidchart; no es la lista completa de esos productos.
 10. **Web:** soltar archivos en la ventana no está disponible (lectura asíncrona del navegador);
     se abre desde Archivo.
 
+11. **Interfaz:** solo en español e inglés; los grupos propios de la cinta se ocultan y renombran, pero no se
+    reordenan; en la web no hay recuperación tras un cierre inesperado; los paneles de datos y código aún tienen textos solo
+    en español. El texto no tiene interlineado propio y su editor no admite trozos con distinto
+    formato (un título en negrita y un subtítulo gris son dos formas). El codo de un conector no se
+    puede arrastrar: lo decide el enrutador.
+
 ## Baja
-11. **VSD binario** (D-1: fuera de alcance).
-12. **Complementos:** API solo JSON (+ `log`); sin interfaz para parámetros ni permisos por
+12. **VSD binario** (D-1: fuera de alcance).
+13. **Complementos:** API solo JSON (+ `log`); sin interfaz para parámetros ni permisos por
     complemento.
-13. **Acciones de Visio que no son `SETF`** (`GOTOPAGE`, `RUNADDON`…) se conservan pero no se
+14. **Acciones de Visio que no son `SETF`** (`GOTOPAGE`, `RUNADDON`…) se conservan pero no se
     ejecutan.
+- **Escritura a mano:** solo mayúsculas y cifras sueltas; sin minúsculas, tildes ni letra ligada.
+- **Sinónimos:** lista propia corta en español e inglés.
+- **Macros:** repiten comandos con sus parámetros; sin condiciones ni bucles.

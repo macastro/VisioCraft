@@ -1,6 +1,6 @@
 # VisioCraft — hoja de ruta y registro de progreso
 
-Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions.md`](docs/decisions.md)
+Estado: 2026-12-27 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions.md`](docs/decisions.md)
 
 ## Fases
 
@@ -18,8 +18,54 @@ Estado: 2026-11-05 · plan: [`plan.md`](plan.md) · decisiones: [`docs/decisions
 | F9 — Colaboración en vivo | ✅ `collab-net` (salas WebSocket, roles propietario/editor/comentarista/lector, enlaces de invitación, presencia con cursores y selecciones, seguir, historial y restauración), `visiocraft-server` autoalojado, panel «Sesión en vivo» en Revisar |
 | F10 — Visio avanzado | ✅ hoja de formas por secciones con filas (geometría, User, Prop, controladores, conexiones), acciones con menú y marca, editor de maestros (crear, editar en su página, guardar; las instancias heredan), cotas en escala de dibujo, BPMN/UML completados, DXF, impresión con ajuste/escala/encabezados/rango, plugins WASM en *sandbox*, accesibilidad (AccessKit, Tab por orden de lectura, contraste WCAG, texto alternativo), copiar formato, sombras; catálogo 169/169 |
 | F11 — Distribución | ✅ `cargo xtask dist linux|windows|macos|web` (.deb + .tar.gz, .msi WiX + .zip, .app + .dmg, web con wasm-bindgen), asociaciones `.vcraft` (propia) y `.vsdx`/`.vdx` en «Abrir con», icono dibujado en código, firma opcional (D-6); Linux y web probados aquí, Windows/macOS en el flujo `release` |
+| F12 — Interfaz renovada | ✅ marco propio con mandala, tarjetas de ayuda en todos los controles, iconos modernos, asistente como chat, vista Archivo con recientes y opciones, barrido de clics de toda la cinta (plan: [`PlanNuevo.md`](PlanNuevo.md)) |
+| F13 — Interfaz de los prototipos | ✅ cinta en tarjeta, panel Formas en dos columnas, reglas en mm, márgenes, barras de desplazamiento y de estado nuevas; opciones que faltaban en cada pestaña (plan: [`PlanUXUI.md`](PlanUXUI.md)); catálogo 210/210 |
 
 ## Registro de progreso
+- **README** en inglés y español, con capturas propias. Corregido al preparar sus ejemplos: cada página se exporta como
+  código de su propio tipo (una de clases salía como ER si el dibujo tenía otra ER) y con los nombres de clases y tablas;
+  un diagrama abierto desde código empieza dentro de la página, que crece si no cabe.
+- **F13 (sexta entrega)** — Opciones a la medida de la lámina; prueba de trece diagramas típicos de pizarra y de
+  diagramas. Corregido: mapa mental que se reordena, compartimentos de clases y tablas, rombos de UML, nombres bajo los
+  iconos, etiquetas de tarjetas, colores de notas, radio de esquinas y sitio de lo importado.
+- **F11 (Windows)** — `.msi` y `.zip` construidos y firmados aquí con un certificado autofirmado.
+- **F13 (quinta entrega)** — Archivo › Opciones como cuadro modal con nueve páginas que funcionan (cinta y acceso
+  rápido personalizables, autocorrección, diccionarios, recuperación tras un cierre inesperado, accesibilidad,
+  complementos). Corregido: diagramas «desde datos» fuera de la página, conectores y contenedores nuevos sin el tema,
+  Escape perdía el texto, restos entre teselas y comprobaciones en inglés.
+- **F13 (tercera entrega)** — panel Formato de forma en tres pestañas; degradados, tramas, líneas compuestas, reflejo,
+  bordes suaves, formato 3D y giro 3D en pantalla, PNG, SVG, PDF y VSDX; imágenes y transparencia en PDF; vuelve el
+  tema «Azul» y los sólidos tienen caras en sombra.
+- **F13 (segunda entrega)** — tema «Petróleo» en las formas nuevas con texto legible sobre cualquier relleno, tema
+  reconocido al abrir VSDX, barra junto a la selección en dos filas, menú contextual con submenús y teclas de acceso,
+  página Archivo con Guardar, Cerrar y Cuenta, y barra de estado en milímetros.
+- **F13** — interfaz según los prototipos de `Prototipo/`. Nuevo: herramientas de dibujo, punto de conexión y
+  bloque de texto; viñetas, sangría, mayúsculas y giro de texto; resplandor; cambiar forma; gráfico, dibujo DXF,
+  objeto, campo, símbolo e información en pantalla; variantes y fondos; importación rápida, galería y campos de
+  gráficos de datos, leyenda; subprocesos, omitir problemas y flujo de trabajo; sinónimos e informes; varias
+  ventanas, macros, ayuda y aprendizaje; pestaña «Entrada de lápiz» con escritura a texto. Corregido: un arco
+  trazado en horizontal salía plano y el editor de texto era negro sobre la página blanca en el tema oscuro.
+- **F12** — mejoras de interfaz traídas de ProjectCraft: barra de título propia (acceso rápido,
+  mandala dibujada en código, botones y bordes de ventana), «¿Qué desea hacer?» (Alt+Q), pestaña
+  Ayuda; ayuda en español e inglés para cada control; errores del motor en el idioma de la interfaz;
+  asistente con burbujas, sugerencias, memoria de conversación, texto en vivo y ajustes que se
+  guardan; Archivo con plantillas en miniatura, recientes, favoritos, impresión y opciones; aviso de
+  cambios sin guardar; menú contextual con iconos y minibarra de formato. Fallos corregidos de paso:
+  Ctrl+C/X/V no hacían nada en la ventana; en Windows la sesión en vivo no llegaba a conectar; nadie
+  podía unirse a una sala que ya tuviera formas; una edición podía adelantar a la bienvenida; las
+  claves y el canal de control iban a la carpeta temporal en Windows (ahora `%APPDATA%\VisioCraft`).
+- **F12, selectores del menú Inicio** — menús con galerías y teclas de acceso; colores del tema, variantes y
+  estándar; fuentes con sus letras; estilos rápidos que siguen al tema; sombra interior y en perspectiva y giro
+  oblicuo; alineación y espaciado automáticos, girar el diagrama, saltos de página; agregar y quitar de un grupo;
+  pegado especial; lazo. Corregido: los clics en un grupo y los conectores que se soltaban al agrupar.
+- **F12, prueba con un documento real** — cuatro diagramas de arquitectura dibujados en la ventana solo con ratón y teclado, mediante `ui.input` del canal
+  de control. Añadido por el camino: color por código y colores del dibujo en las paletas, esquinas
+  redondeadas, puntos de conexión con Ctrl+clic, pegado al punto donde se suelta, cambiar el nombre
+  de una página en su pestaña. Corregido: el editor de texto heredaba el cursor de la forma anterior,
+  el teclado se perdía al terminar un texto, los arrastres lentos empezaban tarde, las flechas de una
+  forma vecina robaban el clic, los textos sin relleno solo respondían sobre sus letras, `Rounding` no
+  se dibujaba, y el enrutador doblaba junto al destino, hacía zigzag en huecos estrechos y rodeaba
+  los fondos.
 - **F0/F1** — workspace con lints de "nunca fallar"; `xtask` con capas y assets verificados;
   `units` (unidades, escala de dibujo); `doc` (páginas, formas con celdas dispersas, ~85 maestros
   propios en 14 galerías, pegado, capas, pizarra, datos, comentarios); `cells` (gramática con

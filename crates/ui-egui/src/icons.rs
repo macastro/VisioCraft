@@ -2,6 +2,12 @@
 //! diagram icons (`icons_diagram.rs`). No external icon assets.
 //!
 //! Icons are designed on a 20×20 grid in two colours: line work (`c`) and an accent (`a`).
+//!
+//! Style: neutral outlines with blue accents, a green "+" to add and red to remove, soft
+//! translucent fills inside frames, circles and pages, rounded corners, and lighter state
+//! colours on the dark theme. The primitives apply it, so the whole set shares one finish.
+
+use std::cell::Cell;
 
 use egui::{Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
 
@@ -11,9 +17,208 @@ pub(crate) struct Pen<'a> {
     pub(crate) c: Color32,
     pub(crate) a: Color32,
     pub(crate) w: f32,
+    pub(crate) dark: bool,
+    /// Something was already drawn: only the first large outline gets the soft fill (a later
+    /// one would wash the drawing under it).
+    pub(crate) drawn: Cell<bool>,
+}
+
+/// The icons' blue, on the light and the dark theme.
+pub const ICON_BLUE_LIGHT: Color32 = Color32::from_rgb(0x0F, 0x6C, 0xBD);
+pub const ICON_BLUE_DARK: Color32 = Color32::from_rgb(0x47, 0x9E, 0xF5);
+
+/// The icons the interface uses (Help › Icon Gallery).
+pub const ALL: &[&str] = &[
+    "accessibility",
+    "addins",
+    "align",
+    "alignCenter",
+    "alignLeft",
+    "alignRight",
+    "assistant",
+    "back",
+    "background",
+    "blankPage",
+    "bold",
+    "breaks",
+    "bringForward",
+    "card",
+    "case",
+    "cells",
+    "check",
+    "checkErrors",
+    "chevronDown",
+    "chevronLeft",
+    "chevronRight",
+    "chevronUp",
+    "close",
+    "cluster",
+    "comment",
+    "connectionPoints",
+    "connector",
+    "container",
+    "copy",
+    "cut",
+    "darkMode",
+    "dataGraphic",
+    "delete",
+    "distribute",
+    "documentTemplate",
+    "dropdown",
+    "editor",
+    "shape.arrow",
+    "shape.elbowConnector",
+    "eraser",
+    "erd",
+    "export",
+    "file",
+    "find",
+    "fontcolor",
+    "footer",
+    "formula",
+    "frame",
+    "grid",
+    "gridlines",
+    "group",
+    "grow",
+    "header",
+    "highlight",
+    "homeFolder",
+    "icons",
+    "info",
+    "inkToShape",
+    "italic",
+    "jumps",
+    "language",
+    "launcher",
+    "layers",
+    "layout",
+    "link",
+    "linkData",
+    "macros",
+    "mindmap",
+    "minus",
+    "multiplePages",
+    "navPane",
+    "newChat",
+    "onePage",
+    "open",
+    "options",
+    "orgChart",
+    "orientation",
+    "pageAdd",
+    "pageBorders",
+    "pageColor",
+    "painter",
+    "paste",
+    "pen",
+    "picture",
+    "pin",
+    "pinned",
+    "plus",
+    "pointer",
+    "present",
+    "print",
+    "process",
+    "properties",
+    "redo",
+    "relayout",
+    "replace",
+    "replay",
+    "reroute",
+    "ruler",
+    "save",
+    "saveAs",
+    "scale",
+    "search",
+    "select",
+    "sendBackward",
+    "shapeEffects",
+    "shapeSheet",
+    "shapes",
+    "share",
+    "showComments",
+    "shrink",
+    "size",
+    "snap",
+    "sql",
+    "sticky",
+    "styles",
+    "swimlane",
+    "table",
+    "tag",
+    "textBox",
+    "textOutline",
+    "textTool",
+    "timer",
+    "transform",
+    "underline",
+    "undo",
+    "user",
+    "validate",
+    "vertical",
+    "vote",
+    "winClose",
+    "winMax",
+    "winMin",
+    "winRestore",
+    "zoom",
+];
+
+/// The brand accent becomes the icons' blue; any other colour (disabled grey, white on the
+/// title bar) is kept.
+pub(crate) fn icon_colour(c: Color32) -> Color32 {
+    if c == crate::theme::APP_COLOR {
+        ICON_BLUE_LIGHT
+    } else if c == crate::theme::ACCENT_DARK {
+        ICON_BLUE_DARK
+    } else {
+        c
+    }
 }
 
 impl Pen<'_> {
+    /// A state colour: its light or dark variant, or the line colour when the icon is
+    /// drawn in one colour (disabled).
+    fn state(&self, light: (u8, u8, u8), dark: (u8, u8, u8)) -> Color32 {
+        if self.a == self.c {
+            return self.c;
+        }
+        let (r, g, b) = if self.dark { dark } else { light };
+        Color32::from_rgb(r, g, b)
+    }
+    pub(crate) fn red(&self) -> Color32 {
+        self.state((0xD1, 0x34, 0x38), (0xF1, 0x70, 0x7B))
+    }
+    pub(crate) fn yellow(&self) -> Color32 {
+        self.state((0xF2, 0xC8, 0x11), (0xFC, 0xE1, 0x00))
+    }
+    pub(crate) fn green(&self) -> Color32 {
+        self.state((0x10, 0x7C, 0x41), (0x54, 0xC4, 0x7C))
+    }
+    pub(crate) fn orange(&self) -> Color32 {
+        self.state((0xDA, 0x6B, 0x16), (0xFF, 0xA3, 0x4D))
+    }
+    pub(crate) fn pink(&self) -> Color32 {
+        self.state((0xE8, 0x6F, 0xA0), (0xF2, 0x9B, 0xC0))
+    }
+    /// The soft fill inside shapes (the accent, translucent).
+    pub(crate) fn tint(&self) -> Color32 {
+        self.a.gamma_multiply(if self.dark { 0.20 } else { 0.13 })
+    }
+    /// True the first time something is drawn in this icon.
+    fn first(&self) -> bool {
+        !self.drawn.replace(true)
+    }
+    /// A round badge with a plus in the lower right corner, set off by a ring.
+    pub(crate) fn plus_badge(&self) {
+        let ring = if self.dark { crate::theme::Tokens::dark().ribbon } else { crate::theme::Tokens::light().ribbon };
+        self.fcircle(15.0, 15.0, 5.0, ring);
+        self.fcircle(15.0, 15.0, 4.0, self.green());
+        let ink = if self.dark { ring } else { Color32::WHITE };
+        self.line_c(&[(15.0, 12.8), (15.0, 17.2)], ink);
+        self.line_c(&[(12.8, 15.0), (17.2, 15.0)], ink);
+    }
     pub(crate) fn s(&self) -> f32 {
         self.r.width().min(self.r.height()) / 20.0
     }
@@ -30,26 +235,39 @@ impl Pen<'_> {
     }
     pub(crate) fn line_c(&self, pts: &[(f32, f32)], c: Color32) {
         let v: Vec<Pos2> = pts.iter().map(|&(x, y)| self.pt(x, y)).collect();
+        self.drawn.set(true);
         self.p.add(Shape::line(v, self.stroke(c)));
     }
     pub(crate) fn closed(&self, pts: &[(f32, f32)], c: Color32) {
         let v: Vec<Pos2> = pts.iter().map(|&(x, y)| self.pt(x, y)).collect();
+        self.drawn.set(true);
         self.p.add(Shape::closed_line(v, self.stroke(c)));
     }
     pub(crate) fn fill(&self, pts: &[(f32, f32)], c: Color32) {
         let v: Vec<Pos2> = pts.iter().map(|&(x, y)| self.pt(x, y)).collect();
+        self.drawn.set(true);
         self.p.add(Shape::convex_polygon(v, c, Stroke::NONE));
     }
     pub(crate) fn rect(&self, x0: f32, y0: f32, x1: f32, y1: f32, c: Color32) {
-        self.p.rect_stroke(Rect::from_min_max(self.pt(x0, y0), self.pt(x1, y1)), 1.0, self.stroke(c), egui::StrokeKind::Middle);
+        let r = Rect::from_min_max(self.pt(x0, y0), self.pt(x1, y1));
+        let round = 1.6 * self.s();
+        if self.first() && x1 - x0 >= 8.0 && y1 - y0 >= 7.0 {
+            self.p.rect_filled(r, round, self.tint());
+        }
+        self.p.rect_stroke(r, round, self.stroke(c), egui::StrokeKind::Middle);
     }
     pub(crate) fn frect(&self, x0: f32, y0: f32, x1: f32, y1: f32, c: Color32) {
-        self.p.rect_filled(Rect::from_min_max(self.pt(x0, y0), self.pt(x1, y1)), 0.5, c);
+        self.drawn.set(true);
+        self.p.rect_filled(Rect::from_min_max(self.pt(x0, y0), self.pt(x1, y1)), 1.0 * self.s(), c);
     }
     pub(crate) fn circle(&self, x: f32, y: f32, r: f32, c: Color32) {
+        if self.first() && r >= 4.0 {
+            self.p.circle_filled(self.pt(x, y), r * self.s(), self.tint());
+        }
         self.p.circle_stroke(self.pt(x, y), r * self.s(), self.stroke(c));
     }
     pub(crate) fn fcircle(&self, x: f32, y: f32, r: f32, c: Color32) {
+        self.drawn.set(true);
         self.p.circle_filled(self.pt(x, y), r * self.s(), c);
     }
     pub(crate) fn text(&self, x: f32, y: f32, size: f32, t: &str, c: Color32, bold: bool) {
@@ -64,6 +282,7 @@ impl Pen<'_> {
     }
     /// A page outline with a folded corner.
     pub(crate) fn page(&self, x0: f32, y0: f32, x1: f32, y1: f32) {
+        self.fill(&[(x0, y0), (x1 - 4.0, y0), (x1, y0 + 4.0), (x1, y1), (x0, y1)], self.tint());
         self.closed(&[(x0, y0), (x1 - 4.0, y0), (x1, y0 + 4.0), (x1, y1), (x0, y1)], self.c);
         self.line(&[(x1 - 4.0, y0), (x1 - 4.0, y0 + 4.0), (x1, y0 + 4.0)]);
     }
@@ -72,10 +291,33 @@ impl Pen<'_> {
     }
 }
 
+/// Whether an icon has a drawing.
+pub fn known(name: &str) -> bool {
+    ALL.contains(&name) || crate::icons_ribbon::NAMES.contains(&name)
+}
+
 /// Paint icon `name` into `r`. `c` is the line colour; the accent comes from the theme.
 pub fn paint(p: &Painter, r: Rect, name: &str, c: Color32, accent: Color32) {
-    let pen = Pen { p, r, c, a: accent, w: 1.25 };
-    if crate::icons_diagram::paint(&pen, name) {
+    // A menu line without an icon.
+    if name.is_empty() {
+        return;
+    }
+    // A command that has none.
+    if name == "dot" {
+        p.circle_filled(r.center(), r.width() * 0.13, c);
+        return;
+    }
+    let accent = icon_colour(accent);
+    let pen = Pen {
+        p,
+        r,
+        c: icon_colour(c),
+        a: accent,
+        w: if r.width().min(r.height()) > 26.0 { 0.9 } else { 1.3 },
+        dark: p.ctx().global_style().visuals.dark_mode,
+        drawn: Cell::new(false),
+    };
+    if crate::icons_diagram::paint(&pen, name) || crate::icons_ribbon::paint(&pen, name) {
         return;
     }
     if let Some(kind) = name.strip_prefix("shape.")
@@ -90,6 +332,8 @@ pub fn paint(p: &Painter, r: Rect, name: &str, c: Color32, accent: Color32) {
     {
         return;
     }
+    #[cfg(test)]
+    UNDRAWN.with(|u| u.borrow_mut().insert(name.to_string()));
     // Fallback: a rounded tile with the first letter.
     p.rect_stroke(r.shrink(r.width() * 0.12), 3.0, Stroke::new(1.0, c), egui::StrokeKind::Middle);
     let ch = name.chars().next().map(|x| x.to_ascii_uppercase().to_string()).unwrap_or_default();
@@ -99,10 +343,10 @@ pub fn paint(p: &Painter, r: Rect, name: &str, c: Color32, accent: Color32) {
 /// Icons of one section of the set; false when `name` is not one of them.
 fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
     let (c, a) = (pen.c, pen.a);
-    let red = Color32::from_rgb(0xD1, 0x3B, 0x3B);
-    let yellow = Color32::from_rgb(0xF2, 0xC8, 0x11);
-    let green = Color32::from_rgb(0x2E, 0x8B, 0x57);
-    let orange = Color32::from_rgb(0xE0, 0x7B, 0x1F);
+    let red = pen.red();
+    let yellow = pen.yellow();
+    let green = pen.green();
+    let orange = pen.orange();
     match name {
         // Clipboard
         "paste" => {
@@ -130,10 +374,20 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.frect(8.8, 12.0, 11.2, 18.0, c);
         }
         // Font
-        "bold" => pen.text(10.0, 10.5, 15.0, "B", c, true),
-        "italic" => pen.text(10.0, 10.5, 15.0, "I", c, false),
+        // The initials of each language: Negrita, Kursiva and Subrayado in Spanish.
+        "bold" => pen.text(10.0, 10.5, 15.0, crate::i18n::l("B", "N"), c, true),
+        "italic" if crate::i18n::language() == "es" => {
+            pen.line(&[(8.6, 4.5), (6.4, 15.5)]);
+            pen.line(&[(14.8, 4.5), (7.5, 10.6)]);
+            pen.line(&[(9.4, 9.2), (12.8, 15.5)]);
+        }
+        "italic" => {
+            pen.line(&[(11.3, 4.5), (8.7, 15.5)]);
+            pen.line(&[(9.0, 4.5), (13.6, 4.5)]);
+            pen.line(&[(6.4, 15.5), (11.0, 15.5)]);
+        }
         "underline" => {
-            pen.text(10.0, 9.0, 14.0, "U", c, false);
+            pen.text(10.0, 9.0, 14.0, crate::i18n::l("U", "S"), c, false);
             pen.line(&[(5.0, 17.0), (15.0, 17.0)]);
         }
         "strike" => {
@@ -167,7 +421,7 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
         "case" => pen.text(10.0, 10.5, 12.0, "Aa", c, false),
         "clear" => {
             pen.text(8.0, 9.0, 13.0, "A", c, false);
-            pen.fill(&[(10.0, 15.0), (14.0, 11.0), (18.0, 15.0), (14.0, 19.0)], Color32::from_rgb(0xE8, 0x6F, 0xA0));
+            pen.fill(&[(10.0, 15.0), (14.0, 11.0), (18.0, 15.0), (14.0, 19.0)], pen.pink());
         }
         // Small letters over a large one: text with a reading above it.
         "phonetic" => {
@@ -312,8 +566,10 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(5.0, 13.0), (8.5, 16.5), (16.0, 9.0)], green);
         }
         "styles" => {
-            pen.text(10.0, 10.0, 14.0, "A", a, false);
-            pen.line(&[(13.0, 15.0), (17.0, 11.0)]);
+            // A sheet and a brush over its corner.
+            pen.line(&[(17.0, 7.0), (17.0, 3.0), (3.0, 3.0), (3.0, 17.0), (8.0, 17.0)]);
+            pen.line(&[(18.0, 8.0), (13.0, 13.5)]);
+            pen.fill(&[(12.5, 12.0), (14.5, 14.0), (13.0, 17.0), (8.5, 18.0), (10.0, 14.0)], a);
         }
         "stylesPane" => {
             pen.rect(3.0, 3.0, 17.0, 17.0, c);
@@ -327,8 +583,7 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
         }
         "blankPage" => {
             pen.page(4.0, 2.0, 16.0, 18.0);
-            pen.line_c(&[(10.0, 7.0), (10.0, 13.0)], a);
-            pen.line_c(&[(7.0, 10.0), (13.0, 10.0)], a);
+            pen.plus_badge();
         }
         "pageBreak" => {
             pen.line(&[(4.0, 2.0), (4.0, 7.0), (16.0, 7.0), (16.0, 2.0)]);
@@ -479,26 +734,9 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.fill(&[(14.0, 10.0), (18.0, 6.5), (18.0, 13.5)], a);
         }
         "link" => {
-            pen.closed(
-                &[(3.0, 10.0), (7.0, 6.0), (9.5, 6.0), (9.5, 8.0), (7.5, 8.0), (5.0, 10.5), (7.5, 13.0), (9.5, 13.0), (9.5, 15.0), (7.0, 15.0)],
-                c,
-            );
-            pen.line_c(&[(7.5, 10.5), (12.5, 10.5)], a);
-            pen.closed(
-                &[
-                    (17.0, 10.5),
-                    (13.0, 14.5),
-                    (10.5, 14.5),
-                    (10.5, 12.5),
-                    (12.5, 12.5),
-                    (15.0, 10.0),
-                    (12.5, 7.5),
-                    (10.5, 7.5),
-                    (10.5, 5.5),
-                    (13.0, 5.5),
-                ],
-                c,
-            );
+            // Two links of a chain, one through the other.
+            pen.line(&[(8.5, 13.5), (5.5, 13.5), (3.2, 12.4), (2.2, 10.0), (3.2, 7.6), (5.5, 6.5), (8.0, 6.5), (10.3, 7.6), (11.3, 10.0)]);
+            pen.line_c(&[(11.5, 6.5), (14.5, 6.5), (16.8, 7.6), (17.8, 10.0), (16.8, 12.4), (14.5, 13.5), (12.0, 13.5), (9.7, 12.4), (8.7, 10.0)], a);
         }
         "bookmark" => {
             pen.closed(&[(5.5, 2.5), (14.5, 2.5), (14.5, 17.5), (10.0, 13.5), (5.5, 17.5)], c);
@@ -594,10 +832,10 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
 /// Icons of one section of the set; false when `name` is not one of them.
 fn paint_draw_to_review(pen: &Pen, name: &str) -> bool {
     let (c, a) = (pen.c, pen.a);
-    let red = Color32::from_rgb(0xD1, 0x3B, 0x3B);
-    let yellow = Color32::from_rgb(0xF2, 0xC8, 0x11);
-    let green = Color32::from_rgb(0x2E, 0x8B, 0x57);
-    let orange = Color32::from_rgb(0xE0, 0x7B, 0x1F);
+    let red = pen.red();
+    let yellow = pen.yellow();
+    let green = pen.green();
+    let orange = pen.orange();
     match name {
         // Draw
         "pen" => {
@@ -610,7 +848,7 @@ fn paint_draw_to_review(pen: &Pen, name: &str) -> bool {
         }
         "eraser" => {
             pen.closed(&[(3.0, 13.0), (11.0, 5.0), (17.0, 11.0), (11.0, 17.0), (7.0, 17.0)], c);
-            pen.fill(&[(3.0, 13.0), (7.0, 9.0), (13.0, 15.0), (11.0, 17.0), (7.0, 17.0)], Color32::from_rgb(0xE8, 0x6F, 0xA0));
+            pen.fill(&[(3.0, 13.0), (7.0, 9.0), (13.0, 15.0), (11.0, 17.0), (7.0, 17.0)], pen.pink());
         }
         // Ink thickness: three strokes, thin to thick.
         "thickness" => {
@@ -1012,7 +1250,7 @@ fn paint_draw_to_review(pen: &Pen, name: &str) -> bool {
 /// Icons of one section of the set; false when `name` is not one of them.
 fn paint_view_and_tables(pen: &Pen, name: &str) -> bool {
     let (c, a) = (pen.c, pen.a);
-    let red = Color32::from_rgb(0xD1, 0x3B, 0x3B);
+    let red = pen.red();
     match name {
         // View
         "readMode" => {
@@ -1264,17 +1502,15 @@ fn paint_view_and_tables(pen: &Pen, name: &str) -> bool {
             pen.line(&[(5.0, 9.0), (3.5, 9.0), (3.5, 17.0), (16.5, 17.0), (16.5, 9.0), (15.0, 9.0)]);
         }
         "user" => {
-            pen.fcircle(10.0, 7.0, 3.5, a);
-            pen.p.add(Shape::convex_polygon(
-                (0..=16)
-                    .map(|i| {
-                        let t = std::f32::consts::PI * i as f32 / 16.0;
-                        pen.pt(10.0 - 6.5 * t.cos(), 18.0 - 6.0 * t.sin())
-                    })
-                    .collect(),
-                a,
-                Stroke::NONE,
-            ));
+            let shoulders: Vec<Pos2> = (0..=16)
+                .map(|i| {
+                    let t = std::f32::consts::PI * i as f32 / 16.0;
+                    pen.pt(10.0 - 6.5 * t.cos(), 17.5 - 6.0 * t.sin())
+                })
+                .collect();
+            pen.p.add(Shape::convex_polygon(shoulders.clone(), pen.tint(), Stroke::NONE));
+            pen.p.add(Shape::closed_line(shoulders, pen.stroke(a)));
+            pen.circle(10.0, 6.5, 3.5, c);
         }
         "close" => {
             pen.line(&[(5.0, 5.0), (15.0, 15.0)]);
@@ -1282,7 +1518,10 @@ fn paint_view_and_tables(pen: &Pen, name: &str) -> bool {
         }
         // A triangle filling most of its box: it is drawn at 9–12 pt beside combos and split
         // buttons, where a smaller one shrank to a dot (#535).
-        "dropdown" => pen.fill(&[(3.0, 7.0), (17.0, 7.0), (10.0, 14.0)], c),
+        "dropdown" => {
+            let line = [(3.5, 7.0), (10.0, 13.5), (16.5, 7.0)].map(|(x, y)| pen.pt(x, y));
+            pen.p.add(egui::Shape::line(line.to_vec(), Stroke::new((2.4 * pen.s()).clamp(1.0, 1.6), c)));
+        }
         "more" => {
             for x in [5.0, 10.0, 15.0] {
                 pen.fcircle(x, 10.0, 1.3, c);
@@ -1303,6 +1542,45 @@ fn paint_view_and_tables(pen: &Pen, name: &str) -> bool {
             pen.line(&[(4.0, 10.0), (16.0, 10.0)]);
         }
         "minus" => pen.line(&[(4.0, 10.0), (16.0, 10.0)]),
+        "back" => {
+            pen.circle(10.0, 10.0, 8.0, c);
+            pen.line(&[(14.5, 10.0), (5.5, 10.0)]);
+            pen.line(&[(9.0, 6.5), (5.5, 10.0), (9.0, 13.5)]);
+        }
+        "delete" => {
+            pen.closed(&[(5.0, 6.0), (15.0, 6.0), (14.0, 17.5), (6.0, 17.5)], c);
+            let red = pen.red();
+            pen.line_c(&[(3.0, 6.0), (17.0, 6.0)], red);
+            pen.line_c(&[(7.5, 6.0), (7.5, 3.0), (12.5, 3.0), (12.5, 6.0)], red);
+            pen.line(&[(8.5, 9.0), (8.8, 14.5)]);
+            pen.line(&[(11.5, 9.0), (11.2, 14.5)]);
+        }
+        // A filled pin: a drawing kept in the favourites.
+        "pinned" => {
+            pen.frect(7.0, 2.0, 13.0, 9.0, a);
+            pen.line_c(&[(5.0, 12.0), (15.0, 12.0)], a);
+            pen.line_c(&[(10.0, 12.0), (10.0, 18.0)], a);
+        }
+        // A speech bubble with a plus: a new conversation.
+        "newChat" => {
+            pen.closed(&[(3.0, 3.5), (17.0, 3.5), (17.0, 13.5), (9.0, 13.5), (5.5, 17.0), (5.5, 13.5), (3.0, 13.5)], c);
+            pen.line_c(&[(10.0, 5.8), (10.0, 11.2)], a);
+            pen.line_c(&[(7.3, 8.5), (12.7, 8.5)], a);
+        }
+        "winMin" => pen.line(&[(4.0, 10.0), (16.0, 10.0)]),
+        "winMax" => {
+            pen.drawn.set(true);
+            pen.rect(4.0, 4.0, 16.0, 16.0, c);
+        }
+        "winRestore" => {
+            pen.drawn.set(true);
+            pen.rect(3.5, 7.0, 13.0, 16.5, c);
+            pen.line(&[(7.0, 7.0), (7.0, 3.5), (16.5, 3.5), (16.5, 13.0), (13.0, 13.0)]);
+        }
+        "winClose" => {
+            pen.line(&[(4.0, 4.0), (16.0, 16.0)]);
+            pen.line(&[(16.0, 4.0), (4.0, 16.0)]);
+        }
         "check" => pen.line_c(&[(4.0, 10.5), (8.5, 15.0), (16.5, 5.0)], c),
         "chevronLeft" => pen.line(&[(13.0, 4.0), (7.0, 10.0), (13.0, 16.0)]),
         "chevronRight" => pen.line(&[(7.0, 4.0), (13.0, 10.0), (7.0, 16.0)]),
@@ -1356,8 +1634,8 @@ fn paint_view_and_tables(pen: &Pen, name: &str) -> bool {
 /// Icons of one section of the set; false when `name` is not one of them.
 fn paint_file_and_tools(pen: &Pen, name: &str) -> bool {
     let (c, a) = (pen.c, pen.a);
-    let red = Color32::from_rgb(0xD1, 0x3B, 0x3B);
-    let yellow = Color32::from_rgb(0xF2, 0xC8, 0x11);
+    let red = pen.red();
+    let yellow = pen.yellow();
     match name {
         // Open: a folder with its flap lifted.
         "open" => {
@@ -1549,7 +1827,7 @@ fn paint_file_and_tools(pen: &Pen, name: &str) -> bool {
         }
         // A warning triangle: a document font that isn't installed (shown in another font).
         "fontMissing" => {
-            pen.fill(&[(10.0, 2.5), (18.5, 17.5), (1.5, 17.5)], Color32::from_rgb(0xE0, 0x7B, 0x1F));
+            pen.fill(&[(10.0, 2.5), (18.5, 17.5), (1.5, 17.5)], pen.orange());
             pen.line_c(&[(10.0, 7.5), (10.0, 12.5)], Color32::WHITE);
             pen.fcircle(10.0, 15.0, 1.0, Color32::WHITE);
         }
@@ -1663,5 +1941,44 @@ trait ThenLines {
 impl ThenLines for () {
     fn then_lines(self, pen: &Pen, x0: f32, x1: f32, ys: &[f32]) {
         pen.lines(x0, x1, ys);
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Names asked for that have no drawing (they show a letter).
+    pub(crate) static UNDRAWN: std::cell::RefCell<std::collections::BTreeSet<String>> = const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_brand_becomes_blue_and_other_colours_stay() {
+        assert_eq!(icon_colour(crate::theme::APP_COLOR), ICON_BLUE_LIGHT);
+        assert_eq!(icon_colour(crate::theme::ACCENT_DARK), ICON_BLUE_DARK);
+        assert_eq!(icon_colour(Color32::GRAY), Color32::GRAY, "a disabled icon stays grey");
+    }
+
+    #[test]
+    fn every_icon_of_the_gallery_is_drawn_in_both_themes_and_sizes() {
+        let ctx = egui::Context::default();
+        for dark in [false, true] {
+            crate::theme::apply(&ctx, dark);
+            for size in [16.0, 32.0] {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    let t = crate::theme::Tokens::get(ui.ctx());
+                    for name in ALL.iter().chain(crate::icons_ribbon::NAMES) {
+                        let count = || ui.painter().add(Shape::Noop).0;
+                        let before = count();
+                        paint(ui.painter(), Rect::from_min_size(Pos2::ZERO, egui::vec2(size, size)), name, t.icon, t.accent);
+                        assert!(count() > before + 1, "{name} draws nothing");
+                    }
+                });
+                out.textures_delta.clear();
+            }
+        }
+        UNDRAWN.with(|u| assert!(u.borrow().is_empty(), "without a drawing: {:?}", u.borrow()));
     }
 }

@@ -322,7 +322,11 @@ mod serde_check {
     use super::*;
     #[test]
     fn welcome_round_trips() {
-        let w = Wire::Welcome { client: "c".into(), role: Role::Owner, seq: 0, doc: Box::new(Document::default()) };
+        // With a shape: a room that already has a drawing could not be joined.
+        let mut doc = Document::default();
+        let shape = visiocraft_doc::Shape::new(visiocraft_doc::ShapeId(7), visiocraft_doc::ShapeKind::Shape);
+        doc.pages[0].shapes.insert(visiocraft_doc::ShapeId(7), shape);
+        let w = Wire::Welcome { client: "c".into(), role: Role::Owner, seq: 0, doc: Box::new(doc) };
         let t = serde_json::to_string(&w).unwrap();
         let back: Result<Wire, _> = serde_json::from_str(&t);
         assert!(back.is_ok(), "{back:?} {}", &t[..t.len().min(300)]);

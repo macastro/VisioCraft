@@ -159,6 +159,9 @@ pub fn pane(app: &mut VisioApp, ui: &mut Ui) {
             });
         }
         if ui.button(tl("Join")).clicked() {
+            if app.ui.prefs.settings.always_own_name && !app.ui.prefs.user_name.trim().is_empty() {
+                app.live.name = app.ui.prefs.user_name.trim().to_string();
+            }
             let name = if app.live.name.trim().is_empty() { None } else { Some(app.live.name.clone()) };
             if let Err(e) = app.run("collab.join", json!({"url": app.live.url, "room": app.live.room, "token": app.live.token.trim(), "name": name}))
             {

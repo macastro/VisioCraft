@@ -41,6 +41,10 @@ pub fn register(r: &mut Registry) {
         flag(s, p, |s| &mut s.view.connection_points)
     });
     r.add(m("view.pageBreaks", "Page Breaks", "Saltos de página", "View", "Show").ro(), |s, p: Toggle| flag(s, p, |s| &mut s.view.page_breaks));
+    r.add(m("view.dynamicGrid", "Dynamic Grid", "Cuadrícula dinámica", "View", "Visual Aids").ro(), |s, p: Toggle| {
+        flag(s, p, |s| &mut s.view.dynamic_grid)
+    });
+    r.add(m("view.autoConnect", "AutoConnect", "Autoconexión", "View", "Visual Aids").ro(), |s, p: Toggle| flag(s, p, |s| &mut s.view.auto_connect));
     r.add(m("view.glue", "Glue", "Pegar", "View", "Visual Aids").ro(), |s, p: Toggle| flag(s, p, |s| &mut s.view.glue_to_shapes));
     r.add(m("view.lineJumps", "Line Jumps", "Saltos de línea", "Design", "Layout").ro(), |s, p: Toggle| flag(s, p, |s| &mut s.view.line_jumps));
     r.add(m("view.dynamicLayout", "Dynamic layout", "Diseño dinámico", "Design", "Layout").ro(), |s, p: Toggle| {

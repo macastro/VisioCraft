@@ -212,7 +212,8 @@ pub fn register(r: &mut Registry) {
             return Err(CmdError::Params(format!("unknown diagram type; one of {}", visiocraft_graph::DIAGRAM_TYPES.join(", "))));
         }
         let issues = s.page().map(|pg| visiocraft_graph::validate(&doc, pg, &g, &kind)).unwrap_or_default();
-        Ok(json!({"type": kind, "issues": issues}))
+        let (hidden, issues): (Vec<_>, Vec<_>) = issues.into_iter().partition(|i| super::process::ignored(s, i));
+        Ok(json!({"type": kind, "issues": issues, "ignored": hidden.len()}))
     });
     r.add(m("stencil.list", "Shapes", "Formas", "Home", "Tools").ro(), |s, p: StencilParams| {
         let q = p.search.as_deref().map(str::to_lowercase);

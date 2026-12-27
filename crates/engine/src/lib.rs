@@ -97,18 +97,24 @@ pub struct View {
     pub tool: String,
     /// The pan & zoom window is shown.
     pub pan_zoom: bool,
+    /// Shapes line up with their neighbours while they are dragged.
+    pub dynamic_grid: bool,
+    /// Arrows around a shape add the next one.
+    pub auto_connect: bool,
+    /// Presenting whole pages, because there are no frames.
+    pub presenting_pages: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
         View {
             zoom: 1.0,
-            grid: true,
+            grid: false,
             snap: true,
             guides: true,
             rulers: true,
             connection_points: true,
-            page_breaks: false,
+            page_breaks: true,
             glue_to_shapes: true,
             dynamic_layout: false,
             line_jumps: true,
@@ -117,6 +123,9 @@ impl Default for View {
             following: None,
             tool: "pointer".into(),
             pan_zoom: false,
+            dynamic_grid: true,
+            auto_connect: true,
+            presenting_pages: false,
         }
     }
 }
@@ -144,7 +153,11 @@ pub struct Session {
     pub journal: Vec<Op>,
     pub registry: Rc<Registry>,
     pub clipboard: Vec<Shape>,
+    /// The page it was copied from.
+    pub clipboard_page: Option<u32>,
     pub branch: Option<Branch>,
+    /// How far the last commands moved the drawing to make room on the page (for the canvas).
+    pub page_shift: (f64, f64),
     /// Commands the assistant may not run.
     pub vetoed: BTreeSet<&'static str>,
     /// Live collaboration, when in a session.
@@ -155,6 +168,14 @@ pub struct Session {
     pub ai_request: Option<(String, String)>,
     /// Installed WASM plugins (name → module).
     pub plugins: std::collections::BTreeMap<String, Vec<u8>>,
+    /// Plugins that stay installed but don't run.
+    pub plugins_off: BTreeSet<String>,
+    /// Plugins may run at all.
+    pub automation: bool,
+    /// What the spelling check looks at.
+    pub spell: cmd::spell::SpellRules,
+    /// Changes that can be taken back.
+    pub undo_limit: usize,
     undo: Vec<Step>,
     redo: Vec<Step>,
     tx_ops: Vec<Op>,
@@ -199,12 +220,18 @@ impl Session {
             journal: Vec::new(),
             registry: Rc::new(cmd::registry()),
             clipboard: Vec::new(),
+            clipboard_page: None,
             branch: None,
+            page_shift: (0.0, 0.0),
             vetoed: cmd::AI_VETOED.iter().copied().collect(),
             live: None,
             painter: None,
             ai_request: None,
             plugins: std::collections::BTreeMap::new(),
+            plugins_off: BTreeSet::new(),
+            automation: true,
+            spell: cmd::spell::SpellRules::default(),
+            undo_limit: 500,
             undo: Vec::new(),
             redo: Vec::new(),
             tx_ops: Vec::new(),
@@ -262,6 +289,10 @@ impl Session {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let v = spec.call(self, params.clone())?;
             self.finish()?;
+            if !self.tx_ops.is_empty() {
+                cmd::graphics::auto_size(self)?;
+                self.finish()?;
+            }
             Ok(v)
         }));
         self.depth = 0;
@@ -283,9 +314,8 @@ impl Session {
                         selection: snapshot.2,
                     };
                     self.undo.push(step);
-                    if self.undo.len() > 500 {
-                        self.undo.remove(0);
-                    }
+                    let extra = self.undo.len().saturating_sub(self.undo_limit.max(1));
+                    self.undo.drain(..extra);
                     self.redo.clear();
                     self.dirty = true;
                     self.graph = None;
@@ -323,10 +353,16 @@ impl Session {
             "edit.undo" if self.undo.is_empty() => Some("nothing to undo".into()),
             "edit.redo" if self.redo.is_empty() => Some("nothing to redo".into()),
             "edit.copy" | "edit.cut" | "shape.delete" | "arrange.group" if !has_sel => Some("select shapes first".into()),
-            "edit.paste" if self.clipboard.is_empty() => Some("the clipboard is empty".into()),
+            "edit.paste" | "edit.pasteSpecial" | "edit.pasteLink" if self.clipboard.is_empty() => Some("the clipboard is empty".into()),
+            "plugin.run" if !self.automation => Some("plugins are turned off in the options".into()),
             "ai.apply" | "ai.discard" if self.branch.is_none() => Some("no proposal to apply".into()),
             _ => None,
         }
+    }
+
+    /// What the next undo steps would take back, the last one first.
+    pub fn undo_labels(&self, most: usize) -> Vec<&str> {
+        self.undo.iter().rev().take(most).map(|s| s.label.as_str()).collect()
     }
 
     /// How many undo steps there are (to merge an assistant turn into one).
@@ -620,6 +656,10 @@ pub fn visiocraft_collab_replay(doc: &mut Document, ops: &[Op]) -> Result<(), Cm
 static EMPTY_GRAPH: std::sync::LazyLock<Graph> = std::sync::LazyLock::new(Graph::default);
 
 #[cfg(test)]
+mod ribbon_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_advanced;
+#[cfg(test)]
+mod tests_home;

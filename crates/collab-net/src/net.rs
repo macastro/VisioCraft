@@ -89,10 +89,10 @@ pub fn serve(addr: &str, hub: Hub) -> std::io::Result<()> {
                 {
                     e.1 = room.clone();
                 }
-                let outs = match hub.lock() {
-                    Ok(mut h) => h.handle(&me, msg),
-                    Err(_) => return false,
-                };
+                // Answers go out in the order the hub gives them, so under its lock: otherwise an
+                // edit could overtake the welcome of someone who is joining, and be lost.
+                let Ok(mut h) = hub.lock() else { return false };
+                let outs = h.handle(&me, msg);
                 dispatch(outs, &me, &boxes);
                 true
             });
@@ -124,8 +124,10 @@ impl Connection {
     pub fn open(url: &str) -> Result<Connection, String> {
         let addr = url.trim_start_matches("ws://").trim_end_matches('/');
         let stream = TcpStream::connect(addr).map_err(|e| e.to_string())?;
-        let (ws, _) = tungstenite::client(format!("ws://{addr}/"), stream.try_clone().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        let _ = stream.set_read_timeout(Some(Duration::from_millis(30)));
+        let (ws, _) = tungstenite::client(format!("ws://{addr}/"), stream).map_err(|e| e.to_string())?;
+        // On the socket that reads: on Windows a duplicated handle has its own timeout, and a
+        // read without one never lets anything be sent.
+        let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(30)));
         let (out_tx, out_rx) = channel::<String>();
         let (in_tx, in_rx) = channel::<Wire>();
         std::thread::spawn(move || {
@@ -190,5 +192,56 @@ mod tests {
             }
         }
         assert!(got, "B received A's batch");
+    }
+
+    /// Someone who joins while another person is editing ends with every edit: each one is in
+    /// the welcome's drawing or comes after it.
+    #[test]
+    fn joining_during_edits_loses_none() {
+        let mut hub = Hub::new(None);
+        let owner = hub.open_room("demo", None);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = format!("127.0.0.1:{}", listener.local_addr().unwrap().port());
+        drop(listener);
+        let a2 = addr.clone();
+        std::thread::spawn(move || {
+            let _ = serve(&a2, hub);
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        let a = Connection::connect(&addr, "demo", &owner, "Ana").unwrap();
+        assert!(matches!(a.recv_timeout(5000), Some(Wire::Welcome { .. })));
+        const EDITS: u64 = 400;
+        let others: Vec<_> = (0..6u64)
+            .map(|k| {
+                let (addr, owner) = (addr.clone(), owner.clone());
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(k * 12));
+                    let c = Connection::connect(&addr, "demo", &owner, "Luis").unwrap();
+                    let mut next = None;
+                    while next != Some(EDITS) {
+                        match c.recv_timeout(10_000) {
+                            Some(Wire::Welcome { seq, .. }) => next = Some(seq),
+                            Some(Wire::Stamped(s)) => {
+                                if let Some(n) = next.filter(|n| s.seq > *n) {
+                                    assert_eq!(s.seq, n + 1, "an edit is missing");
+                                    next = Some(s.seq);
+                                }
+                            }
+                            Some(_) => {}
+                            None => panic!("stopped at {next:?} of {EDITS}"),
+                        }
+                    }
+                })
+            })
+            .collect();
+        for i in 1..=EDITS {
+            let mut s = Shape::new(ShapeId(i), ShapeKind::Shape);
+            s.master = Some("flow.process".into());
+            a.send(&Wire::Ops { local: i, ops: vec![Op::AddShape { page: 1, shape: Box::new(s) }] });
+            std::thread::sleep(Duration::from_micros(200));
+        }
+        for o in others {
+            o.join().unwrap();
+        }
     }
 }

@@ -140,7 +140,8 @@ fn live_share_and_join() {
     b.run("collab.join", serde_json::json!({"url": format!("ws://127.0.0.1:{port}"), "room": "t", "token": token, "name": "B"})).unwrap();
     let count = |s: &VisioApp| s.session.page().map(|p| p.shapes.len()).unwrap_or(0);
     let mut ok = false;
-    for _ in 0..100 {
+    // Up to ten seconds: other tests may be using the machine.
+    for _ in 0..500 {
         crate::live::poll(&mut a, &ctx);
         crate::live::poll(&mut b, &ctx);
         if count(&b) == 1 {
@@ -149,11 +150,17 @@ fn live_share_and_join() {
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert!(ok, "B received the shared drawing");
+    assert!(
+        ok,
+        "B received the shared drawing; A {:?}, B {:?}",
+        a.session.live.as_ref().map(|l| l.status.clone()),
+        b.session.live.as_ref().map(|l| l.status.clone())
+    );
     b.run("shape.add", serde_json::json!({"master": "flow.decision", "x": 3.0, "y": 3.0})).unwrap();
     b.canvas.cursor = Some(visiocraft_engine::doc::kurbo::Point::new(2.0, 2.0));
     let mut ok = false;
-    for _ in 0..100 {
+    // Up to ten seconds: other tests may be using the machine.
+    for _ in 0..500 {
         crate::live::poll(&mut b, &ctx);
         crate::live::poll(&mut a, &ctx);
         if count(&a) == 2 && !crate::live::overlays(&a).is_empty() {

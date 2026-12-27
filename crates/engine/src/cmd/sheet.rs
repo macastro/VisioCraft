@@ -131,10 +131,20 @@ pub struct DimensionParams {
 
 const SECTIONS: &[(&str, &str)] = &[
     ("Shape Transform", "PinX PinY Width Height LocPinX LocPinY Angle FlipX FlipY"),
-    ("Line Format", "LineColor LineWeight LinePattern Rounding BeginArrow EndArrow"),
-    ("Fill Format", "FillForegnd FillBkgnd FillPattern FillForegndTrans ShdwPattern ShdwForegnd ShdwOffsetX ShdwOffsetY ShdwForegndTrans"),
-    ("Character", "Char.Size Char.Color Char.Style Char.Font"),
-    ("Paragraph", "Para.HorzAlign"),
+    ("Line Format", "LineColor LineWeight LinePattern LineCap CompoundType LineColorTrans Rounding BeginArrow EndArrow BeginArrowSize EndArrowSize"),
+    (
+        "Fill Format",
+        "FillForegnd FillBkgnd FillPattern FillForegndTrans ShdwPattern ShdwForegnd ShdwOffsetX ShdwOffsetY ShdwForegndTrans ShapeShdwType ShapeShdwObliqueAngle ShapeShdwBlur ShapeShdwScaleFactor",
+    ),
+    ("Gradient Properties", "FillGradientEnabled FillGradientDir FillGradientAngle LineGradientEnabled LineGradientDir LineGradientAngle"),
+    ("Additional Effects", "GlowSize GlowColor GlowColorTrans ReflectionSize ReflectionTrans ReflectionDist ReflectionBlur SoftEdgesSize"),
+    (
+        "Bevel Properties",
+        "BevelTopType BevelTopWidth BevelTopHeight BevelBottomType BevelBottomWidth BevelBottomHeight BevelDepthColor BevelDepthSize BevelContourColor BevelContourSize BevelMaterialType BevelLightingType BevelLightingAngle",
+    ),
+    ("3-D Rotation Properties", "RotationXAngle RotationYAngle RotationZAngle Perspective KeepTextFlat DistanceFromGround"),
+    ("Character", "Char.Size Char.Color Char.Style Char.Strikethru Char.Font"),
+    ("Paragraph", "Para.HorzAlign Para.IndLeft Para.Bullet"),
     ("Text Block", "VerticalAlign LeftMargin TxtPinX TxtPinY TxtWidth TxtHeight TxtAngle"),
     ("Protection", "LockWidth LockHeight LockVtxEdit HideText"),
 ];
@@ -289,7 +299,7 @@ fn add_row(s: &mut Session, p: AddRowParams) -> Result<Value, CmdError> {
                     if geo.len() >= 32 {
                         return fail("too many geometry sections");
                     }
-                    geo.push(GeomSection { rows: vec![RowKind::MoveTo], no_fill: false, no_line: false });
+                    geo.push(GeomSection { rows: vec![RowKind::MoveTo], no_fill: false, no_line: false, shade: 0 });
                     geo.len()
                 }
             };
@@ -539,7 +549,7 @@ fn dimension(s: &mut Session, p: DimensionParams) -> Result<Value, CmdError> {
     for (n, v) in [("BeginX", a[0]), ("BeginY", a[1]), ("EndX", b[0]), ("EndY", b[1])] {
         sh.set(n, v);
     }
-    sh.geometry = Some(vec![GeomSection { rows: vec![RowKind::MoveTo, RowKind::LineTo], no_fill: true, no_line: false }]);
+    sh.geometry = Some(vec![GeomSection { rows: vec![RowKind::MoveTo, RowKind::LineTo], no_fill: true, no_line: false, shade: 0 }]);
     sh.cells.insert(geom_cell(1, "X", 1), Cell::value(a[0]));
     sh.cells.insert(geom_cell(1, "Y", 1), Cell::value(a[1]));
     sh.cells.insert(geom_cell(1, "X", 2), Cell::value(b[0]));

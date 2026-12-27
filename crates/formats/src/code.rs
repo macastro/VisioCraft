@@ -309,8 +309,31 @@ fn mermaid_sequence(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> 
     Ok(())
 }
 
+/// The id and the name of a class or table: `X`, `X["Long name"]` or `"Long name" as X`.
+fn named(s: &str) -> (String, String) {
+    let s = s.trim();
+    if let Some((id, rest)) = s.split_once('[')
+        && let Some(name) = rest.trim_end().strip_suffix(']')
+    {
+        return (id.trim().to_string(), unquote(name));
+    }
+    if s.starts_with('"')
+        && let Some((name, id)) = s.rsplit_once(" as ")
+    {
+        return (id.trim().to_string(), unquote(name));
+    }
+    (s.to_string(), s.to_string())
+}
+
+/// The name of a class or table (its first line) in quotes, when its id does not say it.
+fn long_name(n: &SNode) -> Option<String> {
+    let first = n.label.lines().next().unwrap_or("").trim();
+    (!first.is_empty() && first != n.id).then(|| format!("\"{}\"", first.replace('"', "'")))
+}
+
 fn mermaid_class(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
     let mut in_class: Option<(String, Vec<String>)> = None;
+    let mut id = String::new();
     for raw in lines {
         let line = strip_comment(raw).trim();
         if line.is_empty() {
@@ -319,8 +342,7 @@ fn mermaid_class(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
         if let Some((name, members)) = in_class.as_mut() {
             if line == "}" {
                 let label = std::iter::once(name.clone()).chain(members.iter().cloned()).collect::<Vec<_>>().join("\n");
-                let n = name.clone();
-                spec.node(&n, Some(&label), Some("class"), None)?;
+                spec.node(&id, Some(&label), Some("class"), None)?;
                 in_class = None;
             } else {
                 members.push(line.to_string());
@@ -328,11 +350,12 @@ fn mermaid_class(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
             continue;
         }
         if let Some(rest) = line.strip_prefix("class ") {
-            let name = rest.trim_end_matches('{').trim().to_string();
+            let (n, name) = named(rest.trim_end_matches('{'));
             if rest.trim_end().ends_with('{') {
+                id = n;
                 in_class = Some((name, Vec::new()));
             } else {
-                spec.node(&name, None, Some("class"), None)?;
+                spec.node(&n, (name != n).then_some(name.as_str()), Some("class"), None)?;
             }
             continue;
         }
@@ -346,8 +369,13 @@ fn mermaid_class(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
         let rels: &[(&str, &str, bool)] = &[
             ("<|--", "inherit", true),
             ("--|>", "inherit", false),
-            ("*--", "composition", true),
-            ("o--", "aggregation", true),
+            ("<|..", "realize", true),
+            ("..|>", "realize", false),
+            // The diamond is at the whole, where the line starts.
+            ("*--", "composition", false),
+            ("--*", "composition", true),
+            (" o--", "aggregation", false),
+            ("--o ", "aggregation", true),
             ("..>", "depends", false),
             ("<..", "depends", true),
             ("-->", "arrow", false),
@@ -370,6 +398,7 @@ fn mermaid_class(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
 
 fn mermaid_er(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
     let mut in_entity: Option<(String, Vec<String>)> = None;
+    let mut id = String::new();
     for raw in lines {
         let line = strip_comment(raw).trim();
         if line.is_empty() {
@@ -378,8 +407,7 @@ fn mermaid_er(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
         if let Some((name, attrs)) = in_entity.as_mut() {
             if line == "}" {
                 let label = std::iter::once(name.clone()).chain(attrs.iter().cloned()).collect::<Vec<_>>().join("\n");
-                let n = name.clone();
-                spec.node(&n, Some(&label), Some("table"), None)?;
+                spec.node(&id, Some(&label), Some("table"), None)?;
                 in_entity = None;
             } else {
                 attrs.push(line.to_string());
@@ -387,7 +415,15 @@ fn mermaid_er(spec: &mut Spec, lines: &[&str]) -> Result<(), FormatError> {
             continue;
         }
         if let Some(name) = line.strip_suffix('{') {
-            in_entity = Some((name.trim().to_string(), Vec::new()));
+            let (n, name) = named(name);
+            id = n;
+            in_entity = Some((name, Vec::new()));
+            continue;
+        }
+        // A table alone, without columns.
+        let (n, name) = named(line);
+        if name != n || !line.contains(char::is_whitespace) {
+            spec.node(&n, (name != n).then_some(name.as_str()), Some("table"), None)?;
             continue;
         }
         // CUSTOMER ||--o{ ORDER : places
@@ -549,7 +585,7 @@ fn mm_class(spec: &Spec, out: &mut String) {
     out.push_str("classDiagram\n");
     for n in &spec.nodes {
         let mut lines = n.label.lines();
-        let name = id(&n.id);
+        let name = id(&n.id) + &long_name(n).map(|l| format!("[{l}]")).unwrap_or_default();
         let members: Vec<&str> = lines.by_ref().skip(1).collect();
         if members.is_empty() {
             out.push_str(&format!("    class {name}\n"));
@@ -564,6 +600,7 @@ fn mm_class(spec: &Spec, out: &mut String) {
     for e in &spec.edges {
         let op = match e.style.as_str() {
             "inherit" => "--|>",
+            "realize" => "..|>",
             "composition" => "*--",
             "aggregation" => "o--",
             "depends" => "..>",
@@ -590,8 +627,11 @@ fn mm_er(spec: &Spec, out: &mut String) {
     }
     for n in &spec.nodes {
         let attrs: Vec<&str> = n.label.lines().skip(1).collect();
-        if !attrs.is_empty() {
-            out.push_str(&format!("    {} {{\n", id(&n.id)));
+        let name = id(&n.id) + &long_name(n).map(|l| format!("[{l}]")).unwrap_or_default();
+        if attrs.is_empty() {
+            out.push_str(&format!("    {name}\n"));
+        } else {
+            out.push_str(&format!("    {name} {{\n"));
             for a in attrs {
                 out.push_str(&format!("        {a}\n"));
             }
@@ -855,10 +895,11 @@ pub fn emit_plantuml(spec: &Spec) -> String {
         "class" => {
             for n in &spec.nodes {
                 let members: Vec<&str> = n.label.lines().skip(1).collect();
+                let name = long_name(n).map(|l| format!("{l} as ")).unwrap_or_default() + &id(&n.id);
                 if members.is_empty() {
-                    out.push_str(&format!("class {}\n", id(&n.id)));
+                    out.push_str(&format!("class {name}\n"));
                 } else {
-                    out.push_str(&format!("class {} {{\n", id(&n.id)));
+                    out.push_str(&format!("class {name} {{\n"));
                     for m in members {
                         out.push_str(&format!("  {m}\n"));
                     }
@@ -871,6 +912,7 @@ pub fn emit_plantuml(spec: &Spec) -> String {
                     "composition" => "*--",
                     "aggregation" => "o--",
                     "depends" => "..>",
+                    "realize" => "..|>",
                     _ => "-->",
                 };
                 let label = if e.label.is_empty() { String::new() } else { format!(" : {}", e.label) };
@@ -1175,6 +1217,9 @@ fn edge_master(style: &str) -> &'static str {
     match style {
         "inherit" => "uml.inheritance",
         "depends" => "uml.dependency",
+        "realize" => "uml.realization",
+        "composition" => "uml.composition",
+        "aggregation" => "uml.aggregation",
         "message" | "reply" => "uml.message",
         "one-many" | "one-one" | "many-many" => "er.oneToMany",
         "line" => "basic.line",
@@ -1246,7 +1291,7 @@ pub fn to_document(spec: &Spec) -> Document {
         let longest = n.label.lines().map(|l| visiocraft_text::measure(l, 0.1528)).fold(0.0, f64::max);
         if !matches!(n.shape.as_str(), "start" | "end" | "circle" | "actor" | "lifeline") {
             w = w.max(longest + 0.3);
-            h = h.max(lines * 0.22 + 0.25);
+            h = h.max(lines * 0.22 + if n.shape == "class" { 0.5 } else { 0.25 });
         }
         let id = ShapeId(next);
         next += 1;
@@ -1255,7 +1300,16 @@ pub fn to_document(spec: &Spec) -> Document {
     }
     // Layout.
     let lnodes: Vec<LNode> = nodes.iter().map(|(id, _, _, w, h)| LNode { id: id.0, w: *w, h: *h }).collect();
-    let ledges: Vec<LEdge> = spec.edges.iter().filter_map(|e| Some(LEdge { from: ids.get(&e.from)?.0, to: ids.get(&e.to)?.0 })).collect();
+    let ledges: Vec<LEdge> = spec
+        .edges
+        .iter()
+        .filter_map(|e| {
+            let (a, b) = (ids.get(&e.from)?.0, ids.get(&e.to)?.0);
+            // Parents above their children.
+            let up = matches!(e.style.as_str(), "inherit" | "realize");
+            Some(if up { LEdge { from: b, to: a } } else { LEdge { from: a, to: b } })
+        })
+        .collect();
     let mut pos: HashMap<u64, Point> = HashMap::new();
     if spec.kind == "sequence" {
         for (i, (id, ..)) in nodes.iter().enumerate() {
@@ -1339,8 +1393,6 @@ pub fn to_document(spec: &Spec) -> Document {
             "dotted" | "depends" | "reply" => c.set(names::LINE_PATTERN, 2.0),
             "thick" => c.set(names::LINE_WEIGHT, 0.03),
             "line" => c.set(names::END_ARROW, 0.0),
-            "composition" => c.set(names::BEGIN_ARROW, 7.0),
-            "aggregation" => c.set(names::BEGIN_ARROW, 6.0),
             "one-one" => c.set(names::END_ARROW, 10.0),
             "many-many" => c.set(names::BEGIN_ARROW, 11.0),
             _ => {}
@@ -1357,29 +1409,39 @@ pub fn to_document(spec: &Spec) -> Document {
 /// The spec of a page (its derived graph), for export to code.
 pub fn from_page(doc: &Document, page: &Page) -> Spec {
     let g = visiocraft_graph::Graph::build(doc, page);
-    let kind = match doc.meta.diagram_type.as_str() {
-        "uml.class" => "class".to_string(),
-        "uml.sequence" => "sequence".to_string(),
-        "uml.state" => "state".to_string(),
-        "mindmap" | "er" => doc.meta.diagram_type.clone(),
-        _ => {
-            let roles: Vec<&str> = g.nodes.values().map(|n| n.master.as_str()).collect();
-            if roles.contains(&"uml.lifeline") {
-                "sequence".into()
-            } else if roles.iter().any(|m| *m == "uml.class" || *m == "uml.interface") {
-                "class".into()
-            } else if roles.iter().any(|m| *m == "er.table" || *m == "er.entity") {
-                "er".into()
-            } else if roles.contains(&"mind.central") {
-                "mindmap".into()
-            } else if roles.iter().any(|m| *m == "uml.state" || *m == "uml.initial") {
-                "state".into()
-            } else {
-                "flowchart".into()
+    // What the page holds says its kind: the drawing's own may be that of another page.
+    let has = |masters: &[&str]| g.nodes.values().any(|n| masters.contains(&n.master.as_str()));
+    let kind = if has(&["uml.lifeline"]) {
+        "sequence"
+    } else if has(&["uml.class", "uml.interface"]) {
+        "class"
+    } else if has(&["er.table", "er.entity"]) {
+        "er"
+    } else if has(&["mind.central"]) {
+        "mindmap"
+    } else if has(&["uml.state", "uml.initial"]) {
+        "state"
+    } else {
+        "flowchart"
+    }
+    .to_string();
+    // Classes and tables go by their name when it can be an id and no other has it.
+    let mut names_of: HashMap<ShapeId, String> = HashMap::new();
+    if kind == "class" || kind == "er" {
+        let name = |t: &str| t.lines().next().unwrap_or("").trim().to_string();
+        let mut times: HashMap<String, usize> = HashMap::new();
+        for n in g.nodes.values() {
+            *times.entry(name(&n.text)).or_default() += 1;
+        }
+        for n in g.nodes.values() {
+            let t = name(&n.text);
+            let plain = t.chars().next().is_some_and(char::is_alphabetic) && t.chars().all(|c| c.is_alphanumeric() || c == '_');
+            if plain && times.get(&t) == Some(&1) {
+                names_of.insert(n.id, t);
             }
         }
-    };
-    let id = |s: ShapeId| format!("n{}", s.0);
+    }
+    let id = |s: ShapeId| names_of.get(&s).cloned().unwrap_or_else(|| format!("n{}", s.0));
     let mut spec = Spec { kind: kind.clone(), direction: "TD".into(), ..Spec::default() };
     // Sequence: participants left to right.
     let mut nodes: Vec<&visiocraft_graph::Node> = g.nodes.values().collect();
@@ -1409,6 +1471,9 @@ pub fn from_page(doc: &Document, page: &Page) -> Spec {
         let style = match master.as_str() {
             "uml.inheritance" => "inherit",
             "uml.dependency" => "depends",
+            "uml.realization" => "realize",
+            "uml.composition" => "composition",
+            "uml.aggregation" => "aggregation",
             "uml.message" if dashed => "reply",
             "uml.message" => "message",
             "er.oneToMany" => "one-many",

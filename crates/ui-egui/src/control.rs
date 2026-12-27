@@ -3,7 +3,10 @@
 //!
 //! `{"id":1,"key":"…","method":"engine.execute","params":{"command":"shape.add","params":{…}}}`
 //! Methods: `engine.execute`, `ui.execute` (`ui.*` commands), `ui.state`, `ui.screenshot` (the
-//! whole window, rendered headlessly to a PNG), `page.png` (the page alone). Keys never travel
+//! whole window, rendered headlessly to a PNG), `page.png` (the page alone), `ui.input` (pointer
+//! and keyboard for this window only: `{"steps":[[{"move":[x,y]}],[{"down":0}],[{"up":0}],
+//! [{"text":"Hi"}],[{"key":"Enter","mods":"ctrl"}],[{"wait":300}]]}`, one step per frame, in
+//! points; the answer comes when all have been handled). Keys never travel
 //! anywhere else; the assistant's API keys are never accepted here.
 
 use std::io::{BufRead, BufReader, Write};
@@ -16,6 +19,85 @@ use crate::VisioApp;
 
 type Request = (Value, Sender<Value>);
 
+/// Pointer and keyboard steps waiting for their frame, and who to tell when they are done.
+#[derive(Default)]
+pub struct Input {
+    steps: std::collections::VecDeque<Value>,
+    until: Option<std::time::Instant>,
+    reply: Option<(Value, Sender<Value>)>,
+}
+
+const MAX_STEPS: usize = 20_000;
+
+impl Input {
+    pub fn new(steps: Vec<Value>) -> Input {
+        Input { steps: steps.into_iter().take(MAX_STEPS).collect(), until: None, reply: None }
+    }
+}
+
+fn modifiers(names: &str) -> egui::Modifiers {
+    let has = |n: &str| names.split('+').any(|x| x.eq_ignore_ascii_case(n));
+    egui::Modifiers { alt: has("alt"), ctrl: has("ctrl"), shift: has("shift"), mac_cmd: false, command: has("ctrl") }
+}
+
+/// The egui events of one step (`at`: where the pointer is).
+fn events(step: &Value, at: &mut egui::Pos2, held: &mut egui::Modifiers) -> Vec<egui::Event> {
+    let mut out = Vec::new();
+    for e in step.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let mods = modifiers(e.get("mods").and_then(Value::as_str).unwrap_or(""));
+        *held = mods;
+        if let Some(p) = e.get("move").and_then(Value::as_array) {
+            let n = |i: usize| p.get(i).and_then(Value::as_f64).unwrap_or(0.0).clamp(-1e4, 1e5) as f32;
+            *at = egui::pos2(n(0), n(1));
+            out.push(egui::Event::PointerMoved(*at));
+        }
+        for (name, pressed) in [("down", true), ("up", false)] {
+            if let Some(b) = e.get(name).and_then(Value::as_u64) {
+                let button = if b == 2 { egui::PointerButton::Secondary } else { egui::PointerButton::Primary };
+                out.push(egui::Event::PointerButton { pos: *at, button, pressed, modifiers: mods });
+            }
+        }
+        if let Some(t) = e.get("text").and_then(Value::as_str) {
+            out.push(egui::Event::Text(t.chars().take(10_000).collect()));
+        }
+        match e.get("key").and_then(Value::as_str) {
+            Some("Copy") => out.push(egui::Event::Copy),
+            Some("Cut") => out.push(egui::Event::Cut),
+            Some(k) => {
+                if let Some(key) = egui::Key::from_name(k) {
+                    for pressed in [true, false] {
+                        out.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: mods });
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+/// Hands the next step to this frame (called before each frame of the window).
+pub fn feed(app: &mut VisioApp, raw: &mut egui::RawInput) {
+    let Some(inp) = app.input.as_mut() else { return };
+    if inp.until.is_some_and(|t| std::time::Instant::now() < t) {
+        return;
+    }
+    inp.until = None;
+    let Some(step) = inp.steps.pop_front() else { return };
+    if let Some(ms) = step.pointer("/0/wait").and_then(Value::as_u64) {
+        inp.until = Some(std::time::Instant::now() + std::time::Duration::from_millis(ms.min(5_000)));
+    }
+    // The person's own pointer would get in the way of the scripted one.
+    raw.events.retain(|e| {
+        !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::MouseMoved(_))
+    });
+    let mut mods = egui::Modifiers::NONE;
+    let new = events(&step, &mut app.input_at, &mut mods);
+    raw.events.push(egui::Event::ModifiersChanged(mods));
+    raw.events.extend(new);
+    raw.focused = true;
+}
+
 pub struct Server {
     rx: Receiver<Request>,
     pub key: String,
@@ -24,11 +106,7 @@ pub struct Server {
 
 /// Where the key for a port is written.
 pub fn key_path(port: u16) -> std::path::PathBuf {
-    let base = std::env::var_os("VISIOCRAFT_PROFILE_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config").join("visiocraft")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join(format!("control-key.local-{port}"))
+    visiocraft_ai::keys::profile_dir().join(format!("control-key.local-{port}"))
 }
 
 fn new_key() -> String {
@@ -119,8 +197,28 @@ fn handle(app: &mut VisioApp, msg: &Value, key: &str) -> Value {
 /// Handles pending requests (called every frame).
 pub fn poll(app: &mut VisioApp, ctx: &egui::Context) {
     let Some(server) = app.control.take() else { return };
+    // Scripted input first: what comes next in the channel waits for it.
+    if let Some(mut inp) = app.input.take() {
+        if inp.steps.is_empty() && inp.until.is_none() {
+            if let Some((id, reply)) = inp.reply.take() {
+                let _ = reply.send(json!({"id": id, "result": {"ok": true}}));
+            }
+        } else {
+            app.input = Some(inp);
+            app.control = Some(server);
+            ctx.request_repaint();
+            return;
+        }
+    }
     let mut handled = 0;
     while let Ok((msg, reply)) = server.rx.try_recv() {
+        if msg.get("method").and_then(Value::as_str) == Some("ui.input") && msg.get("key").and_then(Value::as_str) == Some(&server.key) {
+            let steps = msg.pointer("/params/steps").and_then(Value::as_array).cloned().unwrap_or_default();
+            let id = msg.get("id").cloned().unwrap_or(Value::Null);
+            app.input = Some(Input { reply: Some((id, reply)), ..Input::new(steps) });
+            ctx.request_repaint();
+            break;
+        }
         let resp = handle(app, &msg, &server.key);
         let _ = reply.send(resp);
         handled += 1;

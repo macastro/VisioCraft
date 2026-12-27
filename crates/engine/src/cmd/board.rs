@@ -51,6 +51,12 @@ pub struct InkParams {
     pub highlighter: bool,
     #[serde(default)]
     pub color: Option<String>,
+    /// Width in points.
+    #[serde(default)]
+    pub width: Option<f64>,
+    /// Adds the stroke to this ink drawing instead of making another.
+    #[serde(default)]
+    pub to: Option<u64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -211,6 +217,27 @@ pub fn frames(s: &Session) -> Vec<(ShapeId, Rect)> {
     v.into_iter().map(|(i, r, _)| (i, r)).collect()
 }
 
+/// What a presentation shows, in order: the page's frames, or every page.
+pub fn slides(s: &Session) -> Vec<(u32, Option<ShapeId>, Rect)> {
+    if !s.view.presenting_pages {
+        return frames(s).into_iter().map(|(i, r)| (s.page, Some(i), r)).collect();
+    }
+    let whole = |p: &visiocraft_doc::Page| (p.id, None, Rect::new(0.0, 0.0, p.width, p.height));
+    s.doc.pages.iter().filter(|p| !p.background).map(whole).collect()
+}
+
+fn present(s: &mut Session, index: usize) -> Result<serde_json::Value, CmdError> {
+    let all = slides(s);
+    let i = index.min(all.len().saturating_sub(1));
+    let Some((page, frame, r)) = all.get(i).copied() else { return fail("add frames to present") };
+    s.view.presenting = Some(i);
+    if page != s.page {
+        s.page = page;
+        s.selection.clear();
+    }
+    Ok(json!({"index": i, "frames": all.len(), "rect": [r.x0, r.y0, r.x1, r.y1], "frame": frame.map(|f| f.0)}))
+}
+
 fn words(t: &str) -> Vec<String> {
     const STOP: &[&str] = &[
         "de", "la", "el", "los", "las", "y", "en", "a", "que", "un", "una", "para", "con", "por", "the", "and", "of", "to", "in", "for", "is", "no",
@@ -281,6 +308,70 @@ pub fn cluster_keys(s: &Session, ids: &[ShapeId], by: &str) -> Vec<(String, Vec<
     groups.into_iter().collect()
 }
 
+/// A note's colour by its name is the soft one of the ribbon, on which ink reads well.
+fn note_color(name: &str) -> &str {
+    match name.trim().to_lowercase().as_str() {
+        "yellow" | "amarillo" => "#FFE98A",
+        "green" | "verde" => "#BDE7C6",
+        "blue" | "azul" => "#BFD9F7",
+        "pink" | "red" | "rosa" | "rojo" => "#F8C9D4",
+        "purple" | "violet" | "morado" | "violeta" => "#E2D4F5",
+        "orange" | "naranja" => "#FFD1A6",
+        "white" | "blanco" => "#FFFFFF",
+        _ => name,
+    }
+}
+
+/// Lays out again the mind map a topic belongs to; its central topic stays where it is.
+fn tidy_map(s: &mut Session, topic: ShapeId) -> Result<(), CmdError> {
+    use std::collections::{HashMap, HashSet};
+    use visiocraft_autolayout::{Algo, LEdge, LNode, Options, layout};
+    let Some(page) = s.page() else { return Ok(()) };
+    let mut parent: HashMap<ShapeId, ShapeId> = HashMap::new();
+    let mut lines: Vec<(ShapeId, ShapeId)> = Vec::new();
+    for c in page.shapes.values().filter(|c| c.master.as_deref() == Some("mind.branch")) {
+        if let (Some(a), Some(b)) = (c.begin_glue, c.end_glue) {
+            parent.entry(b.shape).or_insert(a.shape);
+            lines.push((a.shape, b.shape));
+        }
+    }
+    let mut root = topic;
+    let mut seen = HashSet::from([topic]);
+    while let Some(p) = parent.get(&root).copied().filter(|p| seen.insert(*p)) {
+        root = p;
+    }
+    // From the centre outwards, each topic once, in the order they were added.
+    let mut order = vec![root];
+    let mut known = HashSet::from([root]);
+    let mut edges = Vec::new();
+    let mut i = 0;
+    while let Some(at) = order.get(i).copied() {
+        for (a, b) in lines.iter().filter(|l| l.0 == at) {
+            if known.insert(*b) {
+                order.push(*b);
+                edges.push(LEdge { from: a.0, to: b.0 });
+            }
+        }
+        i += 1;
+    }
+    let box_of = |id: &ShapeId| page.shape(*id).map(|x| shape_bounds(&s.doc, page, x));
+    let nodes: Vec<LNode> = order.iter().filter_map(|id| box_of(id).map(|r| LNode { id: id.0, w: r.width(), h: r.height() })).collect();
+    let opts = Options { node_gap: 0.25, layer_gap: 0.4, ..Options::default() };
+    let pos = layout(&nodes, &edges, Algo::MindMap, &opts);
+    let (Some(centre), Some(new)) = (box_of(&root).map(|r| r.center()), pos.get(&root.0)) else { return Ok(()) };
+    let (dx, dy) = (centre.x - new.x, centre.y - new.y);
+    let moves: Vec<(ShapeId, f64, f64)> = order
+        .iter()
+        .filter_map(|id| Some((*id, box_of(id)?.center(), pos.get(&id.0)?)))
+        .map(|(id, old, p)| (id, p.x + dx - old.x, p.y + dy - old.y))
+        .filter(|m| m.1.abs() > 1e-9 || m.2.abs() > 1e-9)
+        .collect();
+    for (id, x, y) in moves {
+        super::shape::move_by(s, &[id], x, y)?;
+    }
+    Ok(())
+}
+
 pub fn register(r: &mut Registry) {
     r.add(m("sticky.add", "Sticky note", "Nota adhesiva", "Board", "Sticky Notes").key("N"), |s, p: StickyParams| {
         let id = add_master(
@@ -297,7 +388,7 @@ pub fn register(r: &mut Registry) {
             },
         )?;
         if let Some(c) = &p.color {
-            let c = crate::cmd::format::color(c)?;
+            let c = crate::cmd::format::color(note_color(c))?;
             s.set_cell(id, names::FILL_FOREGND, visiocraft_doc::Cell::value(c.as_str()))?;
         }
         if !p.tags.is_empty() {
@@ -338,6 +429,20 @@ pub fn register(r: &mut Registry) {
             .take(50_000)
             .map(|q| [q[0], q[1], q.get(2).copied().unwrap_or(0.5)])
             .collect();
+        let mut pts = pts;
+        if let Some(to) = p.to.map(ShapeId) {
+            // The strokes it had, then the new one: a negative pressure lifts the pen.
+            let old = s.shape(to).filter(|x| x.kind == ShapeKind::Ink && x.parent.is_none());
+            let Some(ink) = old.and_then(|x| x.board.as_ref()).map(|b| b.ink.clone()) else { return fail("no such shape") };
+            let r = s.page().and_then(|pg| pg.shape(to).map(|x| shape_bounds(&s.doc, pg, x))).unwrap_or(Rect::ZERO);
+            if let Some(q) = pts.first_mut() {
+                q[2] = -1.0;
+            }
+            let before = ink.iter().map(|q| [q[0] + r.x0, q[1] + r.y0, q[2]]);
+            pts = before.chain(pts).take(50_000).collect();
+            s.apply(Op::RemoveShape { page: s.page, id: to })?;
+        }
+        let pts = pts;
         if pts.len() < 2 {
             return Err(CmdError::Params("a stroke needs two or more finite points".into()));
         }
@@ -372,6 +477,9 @@ pub fn register(r: &mut Registry) {
             s.set_cell(id, names::LINE_COLOR, visiocraft_doc::Cell::value(crate::cmd::format::color(c)?.as_str()))?;
         } else {
             s.set_cell(id, names::LINE_COLOR, visiocraft_doc::Cell::value("#1B1F24"))?;
+        }
+        if let Some(w) = p.width.filter(|w| w.is_finite()) {
+            s.set_cell(id, names::LINE_WEIGHT, visiocraft_doc::Cell::value(w.clamp(0.1, 60.0) / 72.0))?;
         }
         Ok(json!({"id": id.0}))
     });
@@ -424,9 +532,54 @@ pub fn register(r: &mut Registry) {
                         },
                     )?
                 };
+                super::format::themed(s, n)?;
                 made.push(json!({"id": n.0, "master": master}));
             }
             Ok(json!({"shapes": made}))
+        },
+    );
+    r.add(
+        m("ink.toText", "Ink to Text", "Tinta a texto", "Draw", "Convert").doc("Turns separate handwritten capitals and digits into a text shape."),
+        |s, p: Ids| {
+            let ids: Vec<ShapeId> = match &p.ids {
+                Some(_) => s.targets(&p.ids),
+                None => s.page().map(|pg| pg.shapes.values().filter(|x| x.kind == ShapeKind::Ink).map(|x| x.id).collect()).unwrap_or_default(),
+            };
+            let mut strokes: Vec<Vec<Point>> = Vec::new();
+            let mut used = Vec::new();
+            let mut area: Option<Rect> = None;
+            for id in ids {
+                let Some((b, r)) = s.page().and_then(|pg| pg.shape(id).and_then(|x| Some((x.board.clone()?, shape_bounds(&s.doc, pg, x))))) else {
+                    continue;
+                };
+                if b.ink.len() < 2 {
+                    continue;
+                }
+                for (i, q) in b.ink.iter().enumerate() {
+                    if i == 0 || q[2] < 0.0 {
+                        strokes.push(Vec::new());
+                    }
+                    if let Some(st) = strokes.last_mut() {
+                        st.push(Point::new(q[0] + r.x0, q[1] + r.y0));
+                    }
+                }
+                area = Some(area.map_or(r, |a| a.union(r)));
+                used.push(id);
+            }
+            let text = super::handwriting::read(&strokes);
+            let (Some(r), false) = (area, text.is_empty()) else { return fail("there is no handwriting to convert") };
+            for id in used {
+                if s.shape(id).is_some() {
+                    s.apply(Op::RemoveShape { page: s.page, id })?;
+                }
+            }
+            let lines = text.lines().count().max(1) as f64;
+            let pt = (r.height() / lines * 72.0).clamp(8.0, 72.0);
+            let wide = text.lines().map(|l| visiocraft_text::measure(l, pt / 72.0)).fold(0.5, f64::max) + 0.2;
+            let high = pt / 72.0 * 1.25 * lines + 0.1;
+            let id = super::draw::label(s, Rect::from_center_size(r.center(), (wide, high)), &text, pt)?;
+            s.selection = vec![id];
+            Ok(json!({"id": id.0, "text": text}))
         },
     );
     r.add(m("board.addCard", "Card", "Tarjeta", "Board", "Board"), |s, p: CardParams| {
@@ -515,6 +668,7 @@ pub fn register(r: &mut Registry) {
                 to_point: None,
             },
         )?;
+        tidy_map(s, id)?;
         s.selection = vec![id];
         Ok(json!({"id": id.0}))
     });
@@ -593,29 +747,24 @@ pub fn register(r: &mut Registry) {
         s.apply(Op::SetDoc { part: DocPart::Board, value: serde_json::to_value(&b).unwrap_or_default() })?;
         ok()
     });
-    r.add(m("present.start", "Present", "Presentar", "Board", "Session").ro().key("F5"), |s, p: PresentParams| {
-        let f = frames(s);
-        if f.is_empty() {
-            return fail("add frames to present");
-        }
-        let i = p.index.unwrap_or(0).min(f.len() - 1);
-        s.view.presenting = Some(i);
-        let r = f[i].1;
-        Ok(json!({"index": i, "frames": f.len(), "rect": [r.x0, r.y0, r.x1, r.y1], "frame": f[i].0.0}))
-    });
+    r.add(
+        m("present.start", "Present", "Presentar", "Board", "Session")
+            .ro()
+            .key("F5")
+            .doc("Shows the frames of the page one by one, or the pages when there are no frames."),
+        |s, p: PresentParams| {
+            s.view.presenting_pages = frames(s).is_empty();
+            let first = if s.view.presenting_pages { slides(s).iter().position(|x| x.0 == s.page).unwrap_or(0) } else { 0 };
+            present(s, p.index.unwrap_or(first))
+        },
+    );
     r.add(m("present.next", "Next frame", "Marco siguiente", "", "").ro().key("Right"), |s, _: NoParams| {
-        let f = frames(s);
-        let i = s.view.presenting.map(|i| (i + 1).min(f.len().saturating_sub(1))).unwrap_or(0);
-        s.view.presenting = Some(i);
-        let r = f.get(i).map(|x| x.1).unwrap_or(Rect::ZERO);
-        Ok(json!({"index": i, "rect": [r.x0, r.y0, r.x1, r.y1]}))
+        let i = s.view.presenting.map_or(0, |i| i.saturating_add(1));
+        present(s, i)
     });
     r.add(m("present.prev", "Previous frame", "Marco anterior", "", "").ro().key("Left"), |s, _: NoParams| {
-        let f = frames(s);
-        let i = s.view.presenting.map(|i| i.saturating_sub(1)).unwrap_or(0);
-        s.view.presenting = Some(i);
-        let r = f.get(i).map(|x| x.1).unwrap_or(Rect::ZERO);
-        Ok(json!({"index": i, "rect": [r.x0, r.y0, r.x1, r.y1]}))
+        let i = s.view.presenting.map_or(0, |i| i.saturating_sub(1));
+        present(s, i)
     });
     r.add(m("present.stop", "Stop presenting", "Terminar presentación", "", "").ro().key("Escape"), |s, _: NoParams| {
         s.view.presenting = None;
@@ -763,6 +912,7 @@ pub fn register(r: &mut Registry) {
                         select: Some(false),
                     },
                 )?;
+                super::format::themed(s, id)?;
                 if let Some(a) = prev {
                     crate::cmd::connector::connect(
                         s,

@@ -186,3 +186,22 @@ fn eval_verifiers_discriminate() {
         let _ = eval::setup(t);
     }
 }
+
+/// A second question goes on with the same conversation, without old pictures or long results.
+#[test]
+fn a_follow_up_keeps_the_conversation_short() {
+    use crate::wire::{Message, Role};
+    let mut a = crate::Agent::new(crate::Settings::default(), "{}", "primera");
+    a.messages.push(Message::new(Role::Assistant, ""));
+    let mut long = Message::new(Role::Tool, "x".repeat(5000));
+    long.tool_call_id = Some("1".into());
+    a.messages.push(long);
+    a.messages.push(Message::new(Role::Assistant, "respuesta"));
+    (a.steps, a.input_tokens) = (9, 500);
+    a.follow_up(crate::Settings { language: "en".into(), ..crate::Settings::default() }, "{}", "segunda");
+    let roles: Vec<Role> = a.messages.iter().map(|m| m.role).collect();
+    assert_eq!(roles, [Role::System, Role::User, Role::Tool, Role::Assistant, Role::User], "an empty answer is dropped");
+    assert!(a.messages[2].content.chars().count() < 700);
+    assert!(a.messages[0].content.contains("`en`") && a.messages[4].content.starts_with("segunda"));
+    assert_eq!((a.steps, a.input_tokens), (0, 0), "each question has its own limits");
+}

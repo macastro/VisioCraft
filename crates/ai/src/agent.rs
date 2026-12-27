@@ -78,6 +78,7 @@ never invent parameters — errors name the field. Read compactly: diagram_summa
 Check your work with validate. When done, answer briefly in the user's language, saying what you changed.";
 
 /// A conversation with the model.
+#[derive(Clone)]
 pub struct Agent {
     pub settings: Settings,
     pub messages: Vec<Message>,
@@ -86,15 +87,45 @@ pub struct Agent {
     pub output_tokens: u64,
 }
 
+/// Characters of an earlier tool result kept when the conversation goes on.
+const OLD_RESULT: usize = 600;
+
+fn system_prompt(settings: &Settings) -> String {
+    let mut system = SYSTEM.to_string();
+    system.push_str(&format!(" Answer in language `{}`.", settings.language));
+    if settings.text_tools {
+        system.push_str(" To call a tool, write a JSON object {\"tool\": \"name\", \"arguments\": {…}} and stop; you will get the result.");
+    }
+    system
+}
+
+fn user_turn(context: &str, prompt: &str) -> Message {
+    Message::new(Role::User, format!("{prompt}\n\n[Current drawing]\n{context}"))
+}
+
 impl Agent {
     pub fn new(settings: Settings, context: &str, prompt: &str) -> Agent {
-        let mut system = SYSTEM.to_string();
-        system.push_str(&format!(" Answer in language `{}`.", settings.language));
-        if settings.text_tools {
-            system.push_str(" To call a tool, write a JSON object {\"tool\": \"name\", \"arguments\": {…}} and stop; you will get the result.");
-        }
-        let messages = vec![Message::new(Role::System, system), Message::new(Role::User, format!("{prompt}\n\n[Current drawing]\n{context}"))];
+        let messages = vec![Message::new(Role::System, system_prompt(&settings)), user_turn(context, prompt)];
         Agent { settings, messages, steps: 0, input_tokens: 0, output_tokens: 0 }
+    }
+
+    /// The next question of the same conversation. Steps and the token budget start again; the
+    /// results tools gave before are shortened and old pictures dropped, since the drawing has
+    /// moved on and is described afresh.
+    pub fn follow_up(&mut self, settings: Settings, context: &str, prompt: &str) {
+        self.messages.retain(|m| m.role != Role::Assistant || !m.content.is_empty() || !m.tool_calls.is_empty());
+        for m in &mut self.messages {
+            m.image = None;
+            if m.role == Role::Tool && m.content.chars().count() > OLD_RESULT {
+                m.content = m.content.chars().take(OLD_RESULT).chain("…".chars()).collect();
+            }
+        }
+        if let Some(m) = self.messages.first_mut().filter(|m| m.role == Role::System) {
+            m.content = system_prompt(&settings);
+        }
+        self.settings = settings;
+        self.messages.push(user_turn(context, prompt));
+        (self.steps, self.input_tokens, self.output_tokens) = (0, 0, 0);
     }
 
     pub fn provider(&self) -> Result<&'static Provider, String> {
@@ -176,20 +207,15 @@ fn exchange(agent: &Agent, t: &mut dyn Transport, with_tools: bool, on_event: &m
     for _attempt in 0..4 {
         let mut stream = StreamState::default();
         let streaming = agent.settings.stream;
-        let mut events: Vec<String> = Vec::new();
         let resp = {
+            // Each piece is told as it arrives, not at the end.
             let mut on_line = |line: &str| {
                 if streaming && let Some(data) = line.strip_prefix("data:") {
-                    let mut texts = Vec::new();
-                    stream.feed(format, data.trim(), &mut |t| texts.push(t.to_string()));
-                    events.extend(texts);
+                    stream.feed(format, data.trim(), &mut |t| on_event(Event::Text(t.to_string())));
                 }
             };
             t.post(&req, &mut on_line)?
         };
-        for e in events {
-            on_event(Event::Text(e));
-        }
         if resp.status == 429 {
             let wait = retry_after(&resp);
             on_event(Event::Waiting(wait));

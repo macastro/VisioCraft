@@ -6,9 +6,10 @@
 //! outside the view and simplifying items too small to see (levels of detail).
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod effects;
 mod raster;
 mod scene;
 
 pub use raster::{TILE, Tiles, View, decode_png, encode_png, rasterize, rasterize_tile};
-pub use scene::{Item, Paint, Scene, SceneOptions, Stroke, TextRun, build, parse_color};
+pub use scene::{Cap, Item, Paint, Scene, SceneOptions, Stroke, TextRun, build, parse_color};
 pub use tiny_skia::Pixmap;

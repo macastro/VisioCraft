@@ -8,6 +8,7 @@ use crate::Session;
 
 /// (id, English name, Spanish name).
 pub const TEMPLATES: &[(&str, &str, &str)] = &[
+    ("basic", "Basic diagram", "Diagrama básico"),
     ("blank", "Blank drawing", "Dibujo en blanco"),
     ("flowchart", "Basic flowchart", "Flujograma básico"),
     ("crossFunctional", "Cross-functional flowchart", "Flujograma multifuncional"),
@@ -52,6 +53,17 @@ pub fn template(id: &str) -> Option<Document> {
     s.doc.meta.diagram_type = id.to_string();
     match id {
         "blank" => {}
+        "basic" => {
+            // What each kind of outline looks like, ready to move and rename.
+            for (master, x, y, w, h) in [
+                ("decor.cloud", 3.6, 6.2, 3.0, 1.9),
+                ("basic.triangle", 7.0, 6.2, 2.1, 1.9),
+                ("basic.square", 3.6, 3.7, 1.9, 1.9),
+                ("basic.circle", 7.0, 3.7, 1.9, 1.9),
+            ] {
+                let _ = s.run("shape.add", &json!({"master": master, "x": x, "y": y, "width": w, "height": h}));
+            }
+        }
         "flowchart" => {
             let a = add(&mut s, "flow.terminator", 4.0, 7.5, "Inicio");
             let b = add(&mut s, "flow.data", 4.0, 6.3, "Recibir solicitud");

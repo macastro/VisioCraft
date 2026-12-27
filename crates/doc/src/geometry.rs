@@ -75,14 +75,14 @@ fn arc3(path: &mut BezPath, from: Point, mid: Point, to: Point) {
 /// The shape's path in local coordinates (one sub-path per geometry section).
 pub fn local_path(doc: &Document, shape: &Shape) -> BezPath {
     let mut path = BezPath::new();
-    for (p, _, _) in local_sections(doc, shape) {
+    for (p, _, _, _) in local_sections(doc, shape) {
         path.extend(p.elements().iter().copied());
     }
     path
 }
 
-/// Each geometry section's path in local coordinates, with its `no_fill` and `no_line` flags.
-pub fn local_sections(doc: &Document, shape: &Shape) -> Vec<(BezPath, bool, bool)> {
+/// Each geometry section's path in local coordinates, with its `no_fill` and `no_line` flags and its shade.
+pub fn local_sections(doc: &Document, shape: &Shape) -> Vec<(BezPath, bool, bool, u8)> {
     let w = finite(doc.num(shape, names::WIDTH));
     let h = finite(doc.num(shape, names::HEIGHT));
     let mut out = Vec::new();
@@ -174,7 +174,7 @@ pub fn local_sections(doc: &Document, shape: &Shape) -> Vec<(BezPath, bool, bool
                 }
             }
         }
-        out.push((path, sec.no_fill, sec.no_line));
+        out.push((path, sec.no_fill, sec.no_line, sec.shade));
     }
     out
 }

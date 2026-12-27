@@ -263,7 +263,7 @@ pub fn read(bytes: &[u8]) -> Result<Document, FormatError> {
         geometry_rows(&it.path, b, &mut cells, 1, &mut rows);
         let fill = color(&it.fill.or(Some("#000000".into())));
         let stroke = color(&it.stroke);
-        s.geometry = Some(vec![GeomSection { rows, no_fill: fill.is_none(), no_line: stroke.is_none() }]);
+        s.geometry = Some(vec![GeomSection { rows, no_fill: fill.is_none(), no_line: stroke.is_none(), shade: 0 }]);
         for (k, v) in cells {
             s.cells.insert(k, Cell::value(v));
         }
@@ -300,7 +300,12 @@ pub fn to_master(bytes: &[u8], id: &str, name: &str) -> Result<Master, FormatErr
         for (k, v) in cells {
             shape.cells.insert(k, Cell::value(v));
         }
-        sections.push(GeomSection { rows, no_fill: color(&it.fill.clone().or(Some("#000".into()))).is_none(), no_line: color(&it.stroke).is_none() });
+        sections.push(GeomSection {
+            rows,
+            no_fill: color(&it.fill.clone().or(Some("#000".into()))).is_none(),
+            no_line: color(&it.stroke).is_none(),
+            shade: 0,
+        });
     }
     shape.geometry = Some(sections);
     let scale = 1.0 / all.width().max(all.height()).max(1e-9);

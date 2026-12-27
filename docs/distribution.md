@@ -1,8 +1,8 @@
 # Distribución (F11)
 
 Todo sale de `cargo xtask dist <linux|windows|macos|web>` a `target/dist/`. El icono se dibuja en
-código (`visiocraft_export::app_icon_*`, `visiocraft-cli icon out.png|.ico|.icns`): el repositorio no
-contiene imágenes.
+código (`visiocraft_export::app_icon_*`, `visiocraft-cli icon out.png|.ico|.icns`): las únicas imágenes del
+repositorio son las del README.
 
 | Plataforma | Paquetes | Asociaciones | Probado |
 |---|---|---|---|

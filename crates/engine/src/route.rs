@@ -92,8 +92,17 @@ fn pair(doc: &Document, page: &Page, a: Option<Glue>, b: Option<Glue>, me: Shape
     if a.point.is_some() || b.point.is_some() || a.shape == b.shape {
         return None;
     }
-    let ca = candidates(doc, page, a.shape);
-    let cb = candidates(doc, page, b.shape);
+    let (mut ca, mut cb) = (candidates(doc, page, a.shape), candidates(doc, page, b.shape));
+    // The branches of a mind map leave and arrive by the sides, unless one topic is over the other.
+    if page.shape(me).is_some_and(|c| c.master.as_deref() == Some("mind.branch")) {
+        let bounds = |id| page.shape(id).map(|s| shape_bounds(doc, page, s));
+        let apart = bounds(a.shape).zip(bounds(b.shape)).is_some_and(|(x, y)| x.x1 < y.x0 || y.x1 < x.x0);
+        for c in [&mut ca, &mut cb] {
+            if apart && c.iter().any(|(_, s)| matches!(s, Side::Left | Side::Right)) {
+                c.retain(|(_, s)| matches!(s, Side::Left | Side::Right));
+            }
+        }
+    }
     let ua = used_ports(doc, page, a.shape, me);
     let ub = used_ports(doc, page, b.shape, me);
     // Fan-out from one port (a tree) is normal; leaving where another arrives is not.
@@ -205,7 +214,7 @@ pub fn reroute(doc: &Document, page_id: u32, id: ShapeId) -> Vec<Op> {
         }
     }
     let mut ops = Vec::new();
-    let section = GeomSection { rows, no_fill: true, no_line: false };
+    let section = GeomSection { rows, no_fill: true, no_line: false, shade: 0 };
     if c.geometry.as_deref() != Some(std::slice::from_ref(&section)) {
         let mut s = c.clone();
         s.geometry = Some(vec![section]);

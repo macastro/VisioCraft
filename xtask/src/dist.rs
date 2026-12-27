@@ -133,6 +133,29 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// `signtool`: the one in the PATH or the newest of the Windows SDK.
+fn signtool() -> PathBuf {
+    let kits = std::env::var("ProgramFiles(x86)").map(|p| Path::new(&p).join("Windows Kits/10/bin")).unwrap_or_default();
+    let number =
+        |p: &Path| -> Vec<u32> { p.file_name().map(|n| n.to_string_lossy().split('.').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default() };
+    let mut found: Vec<PathBuf> =
+        fs::read_dir(kits).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.join("x64/signtool.exe").is_file()).collect();
+    found.sort_by_key(|p| number(p));
+    let on_path = std::env::var_os("PATH").is_some_and(|v| std::env::split_paths(&v).any(|d| d.join("signtool.exe").is_file()));
+    match found.pop() {
+        Some(p) if !on_path => p.join("x64/signtool.exe"),
+        _ => PathBuf::from("signtool"),
+    }
+}
+
+/// Signs a program or an installer with the arguments of `VISIOCRAFT_SIGN_WINDOWS`, when set.
+fn sign(file: &Path) -> Result<(), String> {
+    let Ok(how) = std::env::var("VISIOCRAFT_SIGN_WINDOWS") else { return Ok(()) };
+    let file = file.to_string_lossy();
+    let args: Vec<&str> = how.split_whitespace().chain([file.as_ref()]).collect();
+    sh("sign", &signtool().to_string_lossy(), &args, &root())
+}
+
 /// Windows: a portable `.zip` and, with the WiX Toolset (v4+) installed, an `.msi`.
 fn windows() -> Result<(), String> {
     if !cfg!(windows) {
@@ -150,13 +173,8 @@ fn windows() -> Result<(), String> {
     }
     let ico = stage.join("visiocraft.ico");
     icon(&bin, &ico, 256)?;
-    if let Ok(sign) = std::env::var("VISIOCRAFT_SIGN_WINDOWS") {
-        for b in BINS {
-            let mut args: Vec<String> = sign.split_whitespace().map(str::to_string).collect();
-            args.push(stage.join(format!("{b}.exe")).to_string_lossy().to_string());
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            sh("sign", "signtool", &args, &root())?;
-        }
+    for b in BINS {
+        sign(&stage.join(format!("{b}.exe")))?;
     }
     sh(
         "zip",
@@ -185,6 +203,7 @@ fn windows() -> Result<(), String> {
             ],
             &root(),
         )?;
+        sign(&msi)?;
     } else {
         eprintln!("WiX not found (dotnet tool install --global wix): only the portable .zip was built");
     }

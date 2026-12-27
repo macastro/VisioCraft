@@ -26,6 +26,62 @@ const FORMAT_CELLS: &[&str] = &[
     names::CHAR_COLOR,
     names::CHAR_STYLE,
     names::CHAR_FONT,
+    "Char.Strikethru",
+    "FillBkgnd",
+    "FillGradientEnabled",
+    "FillGradientDir",
+    "FillGradientAngle",
+    "FillGradient.GradientStopColor1",
+    "FillGradient.GradientStopPosition1",
+    "FillGradient.GradientStopColor2",
+    "FillGradient.GradientStopPosition2",
+    "LineGradientEnabled",
+    "LineGradientDir",
+    "LineGradientAngle",
+    "LineGradient.GradientStopColor1",
+    "LineGradient.GradientStopPosition1",
+    "LineGradient.GradientStopColor2",
+    "LineGradient.GradientStopPosition2",
+    "LineColorTrans",
+    "CompoundType",
+    "LineCap",
+    "ShapeShdwType",
+    "ShapeShdwObliqueAngle",
+    "User.vcShdwHeight",
+    "ShapeShdwBlur",
+    "ShapeShdwScaleFactor",
+    "GlowSize",
+    "GlowColor",
+    "GlowColorTrans",
+    "ReflectionSize",
+    "ReflectionTrans",
+    "ReflectionBlur",
+    "ReflectionDist",
+    "SoftEdgesSize",
+    "BevelTopType",
+    "BevelTopWidth",
+    "BevelTopHeight",
+    "BevelBottomType",
+    "BevelBottomWidth",
+    "BevelBottomHeight",
+    "BevelDepthColor",
+    "BevelDepthSize",
+    "BevelContourColor",
+    "BevelContourSize",
+    "BevelMaterialType",
+    "BevelLightingType",
+    "BevelLightingAngle",
+    "RotationType",
+    "RotationXAngle",
+    "RotationYAngle",
+    "RotationZAngle",
+    "Perspective",
+    "KeepTextFlat",
+    "DistanceFromGround",
+    "Para.Bullet",
+    "Para.IndLeft",
+    "User.GlowSize",
+    "User.GlowColor",
     names::PARA_HORZ_ALIGN,
     names::VERTICAL_ALIGN,
     "ShdwPattern",
@@ -63,6 +119,21 @@ pub struct ShadowParams {
     /// 0–1.
     #[serde(default)]
     pub transparency: Option<f64>,
+    /// Points over which its edge fades.
+    #[serde(default)]
+    pub blur: Option<f64>,
+    /// Its size against the shape's (1: the same).
+    #[serde(default)]
+    pub size: Option<f64>,
+    /// `outer` (behind), `inner` (cast into the shape by its edge) or `floor` (lying on it).
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Degrees a `floor` shadow leans to the right (-70 to 70), and its height against the
+    /// shape's (below zero it falls to the front).
+    #[serde(default)]
+    pub slant: Option<f64>,
+    #[serde(default)]
+    pub height: Option<f64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -108,15 +179,12 @@ pub struct TitleParams {
 pub struct AltTextParams {
     #[serde(default)]
     pub id: Option<u64>,
-    pub text: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SpellParams {
-    /// Words to accept (added to the document's dictionary).
+    /// What it shows, for those who cannot see it.
     #[serde(default)]
-    pub accept: Vec<String>,
+    pub text: Option<String>,
+    /// A few words, read before the description.
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -295,103 +363,10 @@ fn accessibility(s: &Session) -> Value {
     json!({"issues": issues, "count": issues.len()})
 }
 
-/// The words of a text (letters, apostrophes inside words).
-fn words(t: &str) -> Vec<&str> {
-    t.split(|c: char| !(c.is_alphabetic() || c == '\'')).filter(|w| w.chars().count() > 1).collect()
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn system_words() -> &'static std::collections::HashSet<String> {
-    use std::sync::OnceLock;
-    static WORDS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    WORDS.get_or_init(|| {
-        // The user's own system dictionaries (never shipped with VisioCraft).
-        let mut paths: Vec<String> = std::env::var("VISIOCRAFT_DICT").map(|v| v.split(':').map(str::to_string).collect()).unwrap_or_default();
-        paths.extend(
-            [
-                "/usr/share/dict/words",
-                "/usr/share/dict/spanish",
-                "/usr/share/hunspell/es_ES.dic",
-                "/usr/share/hunspell/en_US.dic",
-                "/usr/share/myspell/es_ES.dic",
-            ]
-            .iter()
-            .map(|s| s.to_string()),
-        );
-        let mut set = std::collections::HashSet::new();
-        for p in paths {
-            let Ok(text) = std::fs::read_to_string(&p) else { continue };
-            for line in text.lines().take(2_000_000) {
-                let w = line.split('/').next().unwrap_or("").trim().to_lowercase();
-                if !w.is_empty() && !w.chars().all(|c| c.is_ascii_digit()) {
-                    set.insert(w);
-                }
-            }
-        }
-        set
-    })
-}
-
-#[cfg(target_arch = "wasm32")]
-fn system_words() -> &'static std::collections::HashSet<String> {
-    use std::sync::OnceLock;
-    static WORDS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    WORDS.get_or_init(std::collections::HashSet::new)
-}
-
-fn known(w: &str, dict: &std::collections::HashSet<String>, own: &[String]) -> bool {
-    let l = w.to_lowercase();
-    if own.iter().any(|o| o.eq_ignore_ascii_case(&l)) || dict.contains(&l) {
-        return true;
-    }
-    // Simple inflections (plural, verb endings) on both languages.
-    ["s", "es", "ed", "ing", "ly", "'s"].iter().any(|suf| l.strip_suffix(suf).is_some_and(|b| b.len() > 2 && dict.contains(b)))
-}
-
-fn spelling(s: &mut Session, p: SpellParams) -> Result<Value, CmdError> {
-    let mut own: Vec<String> = s.doc.meta.dictionary.clone();
-    if !p.accept.is_empty() {
-        own.extend(
-            p.accept.iter().map(|w| w.chars().filter(|c| c.is_alphabetic() || *c == '\'').take(60).collect::<String>()).filter(|w| !w.is_empty()),
-        );
-        own.sort();
-        own.dedup();
-        let mut meta = s.doc.meta.clone();
-        meta.dictionary = own.clone();
-        s.apply(Op::SetDoc { part: crate::DocPart::Meta, value: serde_json::to_value(meta).unwrap_or_default() })?;
-    }
-    let dict = system_words();
-    let mut issues = Vec::new();
-    for pg in &s.doc.pages {
-        for sh in pg.shapes.values() {
-            let text = s.doc.text(sh);
-            let ws = words(text);
-            for pair in ws.windows(2) {
-                if let [a, b] = pair
-                    && a.eq_ignore_ascii_case(b)
-                {
-                    issues
-                        .push(json!({"page": pg.id, "id": sh.id.0, "kind": "repeated", "word": a, "message": format!("palabra repetida «{a} {b}»")}));
-                }
-            }
-            if text.contains("  ") {
-                issues.push(json!({"page": pg.id, "id": sh.id.0, "kind": "spaces", "message": "espacios dobles"}));
-            }
-            if dict.is_empty() {
-                continue;
-            }
-            for w in ws {
-                if !w.chars().any(|c| c.is_uppercase()) && !known(w, dict, &own) {
-                    issues.push(
-                        json!({"page": pg.id, "id": sh.id.0, "kind": "unknown", "word": w, "message": format!("«{w}» no está en el diccionario")}),
-                    );
-                }
-            }
-        }
-    }
-    Ok(
-        json!({"issues": issues, "dictionary": if dict.is_empty() { "none (only repeated words and spacing are checked)" } else { "system" }, "words": dict.len()}),
-    )
+/// The cells of a shape's look.
+pub(crate) fn look_of(s: &Session, sh: &visiocraft_doc::Shape) -> Vec<(String, Cell)> {
+    let one = |n: &str| sh.cells.get(n).cloned().or_else(|| s.doc.cell(sh, n).map(std::borrow::Cow::into_owned)).map(|c| (n.to_string(), c));
+    FORMAT_CELLS.iter().filter_map(|n| one(n)).collect()
 }
 
 pub fn register(r: &mut Registry) {
@@ -404,6 +379,10 @@ pub fn register(r: &mut Registry) {
                 let ids = s.targets(&p.ids);
                 for id in &ids {
                     s.apply(Op::SetCells { page: s.page, id: *id, cells: cells.iter().map(|(n, c)| (n.clone(), Some(c.clone()))).collect() })?;
+                    // The colours it had from a quick style are gone.
+                    let mut own = super::effects::Sheet::default();
+                    own.clear(&[super::styles::ROW, super::styles::COLUMN]);
+                    own.write(s, &[*id])?;
                 }
                 s.painter = None;
                 Ok(json!({"painted": ids.len()}))
@@ -411,12 +390,7 @@ pub fn register(r: &mut Registry) {
             _ => {
                 let Some(id) = s.selection.first().copied() else { return fail("select the shape whose format to copy") };
                 let Some(sh) = s.shape(id) else { return fail("no such shape") };
-                let cells: Vec<(String, Cell)> = FORMAT_CELLS
-                    .iter()
-                    .filter_map(|n| {
-                        sh.cells.get(*n).cloned().or_else(|| s.doc.cell(sh, n).map(std::borrow::Cow::into_owned)).map(|c| (n.to_string(), c))
-                    })
-                    .collect();
+                let cells = look_of(s, sh);
                 let n = cells.len();
                 s.painter = Some(cells);
                 Ok(json!({"picked": n}))
@@ -424,19 +398,42 @@ pub fn register(r: &mut Registry) {
         },
     );
     r.add(m("format.shadow", "Shadow", "Sombra", "Home", "Shape Styles"), |s, p: ShadowParams| {
+        use super::effects::{Sheet, within};
         let ids = s.targets(&p.ids);
         let on = p.on.unwrap_or(true);
-        let fin = |v: Option<f64>, d: f64| v.filter(|x| x.is_finite()).unwrap_or(d).clamp(-2.0, 2.0);
-        let color = super::format::color(p.color.as_deref().unwrap_or("#000000"))?;
-        let cells: Vec<(String, Option<Cell>)> = vec![
-            ("ShdwPattern".into(), Some(Cell::value(if on { 1.0 } else { 0.0 }))),
-            ("ShdwOffsetX".into(), Some(Cell::value(fin(p.dx, 0.06)))),
-            ("ShdwOffsetY".into(), Some(Cell::value(fin(p.dy, -0.06)))),
-            ("ShdwForegnd".into(), Some(Cell::value(color.as_str()))),
-            ("ShdwForegndTrans".into(), Some(Cell::value(p.transparency.filter(|t| t.is_finite()).unwrap_or(0.7).clamp(0.0, 1.0)))),
-        ];
         for id in &ids {
-            s.apply(Op::SetCells { page: s.page, id: *id, cells: cells.clone() })?;
+            // What is not given stays as it is; a new shadow begins with the usual one.
+            let fresh = s.num(*id, "ShdwPattern") <= 0.0;
+            let or = |v: Option<f64>, d: f64| v.or(fresh.then_some(d));
+            let mut c = Sheet::default();
+            c.0.push(("ShdwPattern".into(), Some(Cell::value(if on { 1.0 } else { 0.0 }))));
+            c.num("ShdwOffsetX", or(p.dx, 0.06), 1.0, -2.0, 2.0)?;
+            c.num("ShdwOffsetY", or(p.dy, -0.06), 1.0, -2.0, 2.0)?;
+            c.color("ShdwForegnd", &p.color.clone().or(fresh.then(|| "#000000".into())))?;
+            c.num("ShdwForegndTrans", or(p.transparency, 0.7), 1.0, 0.0, 1.0)?;
+            if let Some(b) = p.blur {
+                let b = within(b, 0.0, 100.0)?;
+                c.0.push(("ShapeShdwBlur".into(), (b > 0.0).then(|| Cell::value(b / 72.0))));
+            }
+            if let Some(k) = p.size {
+                let k = within(k, 0.05, 4.0)?;
+                c.0.push(("ShapeShdwScaleFactor".into(), ((k - 1.0).abs() > 1e-6).then(|| Cell::value(k))));
+            }
+            match p.kind.as_deref() {
+                None => {}
+                Some("outer") => c.clear(&["ShapeShdwType", "ShapeShdwObliqueAngle", "User.vcShdwHeight"]),
+                Some("inner") => {
+                    c.clear(&["ShapeShdwObliqueAngle", "User.vcShdwHeight"]);
+                    c.0.push(("ShapeShdwType".into(), Some(Cell::value(3.0))));
+                }
+                Some("floor") => c.0.push(("ShapeShdwType".into(), Some(Cell::value(2.0)))),
+                Some(_) => return Err(CmdError::Params("kind must be outer, inner or floor".into())),
+            }
+            if let Some(v) = p.slant {
+                c.0.push(("ShapeShdwObliqueAngle".into(), Some(Cell::value(within(v, -70.0, 70.0)?.to_radians()))));
+            }
+            c.num("User.vcShdwHeight", p.height, 1.0, -4.0, 4.0)?;
+            c.write(s, &[*id])?;
         }
         Ok(json!({"shapes": ids.len(), "shadow": on}))
     });
@@ -528,15 +525,17 @@ pub fn register(r: &mut Registry) {
             .doc("Text contrast (WCAG 4.5:1), text size, pictures without alt text, generic page names."),
         |s, _: NoParams| Ok(accessibility(s)),
     );
-    r.add(
-        m("review.spelling", "Spelling", "Ortografía", "Review", "Proofing")
-            .doc("Repeated words and spacing always; unknown words against the system's own dictionaries (VISIOCRAFT_DICT, /usr/share/dict, hunspell) when present."),
-        spelling,
-    );
     r.add(m("shape.altText", "Alt Text", "Texto alternativo", "Review", "Proofing"), |s, p: AltTextParams| {
         let id = p.id.map(ShapeId).or_else(|| s.selection.first().copied()).ok_or_else(|| CmdError::Params("select a shape".into()))?;
-        let text: String = p.text.chars().take(2000).collect();
-        s.set_cell(id, "User.AltText", Cell::value(text.as_str()))?;
+        if p.text.is_none() && p.title.is_none() {
+            return fail("give a text or a title");
+        }
+        for (cell, v) in [("User.AltText", p.text), ("User.AltTitle", p.title)] {
+            if let Some(v) = v {
+                let v: String = v.chars().take(2000).collect();
+                s.set_cell(id, cell, Cell::value(v.as_str()))?;
+            }
+        }
         ok()
     });
     r.add(

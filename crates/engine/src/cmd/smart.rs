@@ -99,10 +99,12 @@ pub fn register(r: &mut Registry) {
                     let (w, h) = (r.width(), r.height());
                     let (x, y) = (r.center().x + dir.0 * (w + gap), r.center().y + dir.1 * (h + gap));
                     let container = src.member_of.map(|c| c.0);
-                    add_master(
+                    let id = add_master(
                         s,
                         &AddParams { master, x: Some(x), y: Some(y), width: None, height: None, text: p.text.clone(), container, select: Some(true) },
-                    )?
+                    )?;
+                    super::format::themed(s, id)?;
+                    id
                 }
             };
             let c = connect(s, &ConnectParams { from: from.0, to: to.0, text: None, master: None, style: None, from_point: None, to_point: None })?;
@@ -230,6 +232,7 @@ pub fn register(r: &mut Registry) {
                     select: Some(true),
                 },
             )?;
+            super::format::themed(s, sub)?;
             for (cid, begin) in external {
                 let end = if begin { crate::End::Begin } else { crate::End::End };
                 s.apply(Op::SetGlue { page: s.page, id: cid, end, glue: Some(visiocraft_doc::Glue { shape: sub, point: None }) })?;

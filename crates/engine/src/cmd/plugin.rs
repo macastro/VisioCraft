@@ -146,7 +146,7 @@ pub fn register(r: &mut Registry) {
     });
     r.add(m("plugin.list", "Plugins", "Complementos", "Developer", "Code").ro(), |s, _: NoParams| {
         load_dir(s);
-        Ok(json!({"plugins": s.plugins.iter().map(|(k, v)| json!({"name": k, "bytes": v.len()})).collect::<Vec<_>>()}))
+        Ok(json!({"plugins": s.plugins.iter().map(|(k, v)| json!({"name": k, "bytes": v.len(), "on": !s.plugins_off.contains(k)})).collect::<Vec<_>>()}))
     });
     r.add(m("plugin.remove", "Remove Plugin", "Quitar complemento", "Developer", "Code"), |s, p: NameParam| {
         let name = clean_name(&p.name)?;
@@ -165,6 +165,9 @@ pub fn register(r: &mut Registry) {
         |s, p: RunParams| {
             load_dir(s);
             let name = clean_name(&p.name)?;
+            if s.plugins_off.contains(&name) {
+                return fail(format!("the plugin `{name}` is turned off"));
+            }
             let Some(bytes) = s.plugins.get(&name).cloned() else { return fail(format!("no plugin `{name}` (plugin.list)")) };
             let inp = input(s, p.params);
             let out = visiocraft_plugin::run(&bytes, &inp, &visiocraft_plugin::Limits::default()).map_err(|e| CmdError::Failed(e.to_string()))?;

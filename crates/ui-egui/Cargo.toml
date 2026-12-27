@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+repository.workspace = true
 description = "VisioCraft egui front end: WordCraft's ribbon with diagram tabs, shapes panel, canvas, panes, control channel"
 
 [lints]
@@ -13,6 +14,7 @@ workspace = true
 visiocraft-doc = { workspace = true }
 visiocraft-engine = { workspace = true }
 visiocraft-render = { workspace = true }
+visiocraft-pathops = { workspace = true }
 visiocraft-autolayout = { workspace = true }
 visiocraft-text = { workspace = true }
 visiocraft-ai = { workspace = true }
@@ -20,8 +22,14 @@ visiocraft-collab-net = { workspace = true }
 egui = { workspace = true }
 eframe = { workspace = true }
 serde = { workspace = true }
+# The names of the functions, to complete formulas.
+visiocraft-cells = { workspace = true }
+# The language of the computer.
+sys-locale = "0.3"
 serde_json = { workspace = true }
 tiny-skia = { workspace = true }
+# The local hour, for the greeting of the File page.
+chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "0.17"

@@ -1,7 +1,7 @@
 //! Data: import CSV/XLSX, link rows to shapes, refresh, data graphics and conditional formatting,
 //! org charts from CSV, ER diagrams from SQL, flowcharts from a table (Data Visualizer).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64::Engine;
 use schemars::JsonSchema;
@@ -42,6 +42,9 @@ pub struct LinkParams {
     /// Shapes to link (default: every 2-D shape on the page).
     #[serde(default)]
     pub ids: Option<Vec<u64>>,
+    /// Link them to the row with this key instead of looking it up by text.
+    #[serde(default)]
+    pub row: Option<String>,
     /// Match the key against the shape's text (default) or a shape-data field.
     #[serde(default)]
     pub by_field: Option<String>,
@@ -100,6 +103,32 @@ pub struct TableFlowParams {
     /// each optionally `id:label`), `tipo`/`type` (start, end, decision, process, data), and
     /// optionally `carril`/`lane`.
     pub csv: String,
+    /// The column of each thing, by name, when the table calls them otherwise.
+    #[serde(default)]
+    pub columns: Option<FlowColumns>,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+#[serde(deny_unknown_fields)]
+pub struct FlowColumns {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub next: Option<String>,
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub lane: Option<String>,
+}
+
+/// The column asked for by name, or the one with a usual name.
+fn chosen(src: &DataSource, name: &Option<String>, usual: &[&str]) -> Result<Option<usize>, CmdError> {
+    match name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => src.column(n).map(Some).ok_or_else(|| CmdError::Params(format!("no column `{n}`"))),
+        None => Ok(col(src, usual)),
+    }
 }
 
 fn col(src: &DataSource, names_: &[&str]) -> Option<usize> {
@@ -182,12 +211,18 @@ pub fn apply_rules(s: &mut Session) -> Result<usize, CmdError> {
         }
         // Data graphics show as text under the shape's own text (kept in a user cell).
         let graphic = extra.join("\n");
-        let current = s.shape(id).and_then(|x| x.cells.get("User.dataGraphic").map(|c| c.value.text())).unwrap_or_default();
-        if graphic != current {
+        let cell = |n: &str| s.shape(id).and_then(|x| x.cells.get(n).map(|c| c.value.text())).unwrap_or_default();
+        let position = s.doc.meta.graphic_position.clone();
+        if graphic != cell("User.dataGraphic") || position != cell("User.dataGraphicPos") {
             let base = s.shape(id).map(|x| s.doc.text(x).split("\n—\n").next().unwrap_or("").to_string()).unwrap_or_default();
-            let text = if graphic.is_empty() { base } else { format!("{base}\n—\n{graphic}") };
+            // Outside the shape it is drawn as a label of its own.
+            let text = if graphic.is_empty() || !position.is_empty() { base } else { format!("{base}\n—\n{graphic}") };
             s.apply(Op::SetText { page: s.page, id, text: Some(text) })?;
-            s.set_cell(id, "User.dataGraphic", Cell::value(graphic.as_str()))?;
+            let cells = vec![
+                ("User.dataGraphic".to_string(), Some(Cell::value(graphic.as_str()))),
+                ("User.dataGraphicPos".to_string(), (!position.is_empty()).then(|| Cell::value(position.as_str()))),
+            ];
+            s.apply(Op::SetCells { page: s.page, id, cells })?;
             touched += 1;
         }
     }
@@ -203,7 +238,7 @@ fn import_source(s: &Session, p: &ImportParams) -> Result<DataSource, CmdError> 
             let mut d = if path.to_lowercase().ends_with(".xlsx") {
                 visiocraft_formats::data::read_xlsx(&name, &bytes)?
             } else {
-                visiocraft_formats::data::read_csv(&name, &String::from_utf8_lossy(&bytes))?
+                visiocraft_formats::data::read_csv(&name, &super::io::decode(&bytes, None))?
             };
             d.origin = Some(path.clone());
             d
@@ -219,6 +254,48 @@ fn import_source(s: &Session, p: &ImportParams) -> Result<DataSource, CmdError> 
     }
     let _ = s;
     Ok(src)
+}
+
+/// Puts a diagram just made (what is not in `before`) at the top left of the page, under what was
+/// there or, without room for it, to the right; a page that is too small goes on in more sheets.
+pub(crate) fn settle(s: &mut Session, before: &HashSet<ShapeId>) -> Result<(), CmdError> {
+    const EDGE: f64 = 0.5;
+    let Some(page) = s.page() else { return Ok(()) };
+    let bounds = |id: &ShapeId| page.shape(*id).map(|x| visiocraft_doc::shape_bounds(&s.doc, page, x)).filter(|r| r.is_finite());
+    let new: Vec<ShapeId> = page.z.iter().copied().filter(|i| !before.contains(i)).collect();
+    let (lanes, steps): (Vec<ShapeId>, Vec<ShapeId>) = new
+        .iter()
+        .copied()
+        .filter(|i| page.shape(*i).is_some_and(|x| !x.kind.is_one_d()))
+        .partition(|i| page.shape(*i).is_some_and(|x| x.container == Some(visiocraft_doc::ContainerKind::Swimlane)));
+    // Lanes end where their steps do.
+    let end = steps.iter().filter_map(bounds).map(|r| r.x1).fold(f64::NEG_INFINITY, f64::max) + EDGE;
+    let fitted: Vec<(ShapeId, f64, f64)> =
+        lanes.iter().filter_map(|l| bounds(l).map(|r| (*l, r.x0, end - r.x0))).filter(|x| x.2.is_finite() && x.2 > 1.0).collect();
+    for (l, x0, w) in fitted {
+        s.set_nums(l, &[(names::WIDTH, w), (names::PIN_X, x0 + w / 2.0)])?;
+    }
+    let Some(page) = s.page().filter(|p| !p.infinite) else { return Ok(()) };
+    let bounds = |id: &ShapeId| page.shape(*id).map(|x| visiocraft_doc::shape_bounds(&s.doc, page, x)).filter(|r| r.is_finite());
+    let solid: Vec<ShapeId> = lanes.iter().chain(&steps).copied().collect();
+    let Some(r) = solid.iter().filter_map(bounds).reduce(|a, b| a.union(b)) else { return Ok(()) };
+    let old = before.iter().filter_map(bounds).reduce(|a, b| a.union(b));
+    let (left, top) = match old {
+        None => (EDGE, page.height - EDGE),
+        Some(o) if o.y0 - EDGE - r.height() >= 0.0 => (EDGE, o.y0 - EDGE / 2.0),
+        Some(o) => (o.x1.max(0.0) + EDGE, page.height - EDGE),
+    };
+    let (id, w, h, fixed) = (page.id, page.width, page.height, page.auto_size.is_none());
+    let (dx, dy) = (left - r.x0, top - r.y1);
+    super::shape::move_by(s, &solid, dx, dy)?;
+    if fixed && (r.x1 + dx > w || r.y0 + dy < 0.0) {
+        super::graphics::set_page(s, id, |p| p.auto_size = Some((w, h)))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn present(s: &Session) -> HashSet<ShapeId> {
+    s.page().map(|p| p.shapes.keys().copied().collect()).unwrap_or_default()
 }
 
 pub fn register(r: &mut Registry) {
@@ -243,9 +320,10 @@ pub fn register(r: &mut Registry) {
             let mut linked = 0;
             for id in ids {
                 let Some(sh) = s.shape(id) else { continue };
-                let key = match &p.by_field {
-                    Some(f) => s.doc.value(sh, &format!("Prop.{f}")).text(),
-                    None => s.doc.text(sh).split("\n—\n").next().unwrap_or("").trim().to_string(),
+                let key = match (&p.row, &p.by_field) {
+                    (Some(k), _) => k.clone(),
+                    (None, Some(f)) => s.doc.value(sh, &format!("Prop.{f}")).text(),
+                    (None, None) => s.doc.text(sh).split("\n—\n").next().unwrap_or("").trim().to_string(),
                 };
                 let row = src
                     .row_by_key(&key)
@@ -327,6 +405,7 @@ pub fn register(r: &mut Registry) {
         ok()
     });
     r.add(m("org.fromCsv", "Org Chart from data", "Organigrama desde datos", "Data", "Create from Data"), |s, p: OrgParams| {
+        let before = present(s);
         let src = visiocraft_formats::data::read_csv("organigrama", &p.csv)?;
         let name = p.name.as_deref().and_then(|n| src.column(n)).or_else(|| col(&src, &["nombre", "name", "empleado", "persona"])).unwrap_or(0);
         let title = p.title.as_deref().and_then(|n| src.column(n)).or_else(|| col(&src, &["cargo", "title", "puesto", "rol"]));
@@ -372,12 +451,14 @@ pub fn register(r: &mut Registry) {
         s.apply(Op::SetDoc { part: DocPart::Meta, value: serde_json::to_value(meta).unwrap_or_default() })?;
         let only: Vec<u64> = ids.values().map(|i| i.0).collect();
         crate::cmd::layout::apply(s, &crate::cmd::layout::LayoutParams { algo: Some("tree".into()), ids: Some(only), ..Default::default() })?;
+        settle(s, &before)?;
         Ok(json!({"positions": ids.len(), "links": edges}))
     });
     r.add(
         m("er.fromSql", "ER from SQL", "ER desde SQL", "Data", "Create from Data")
             .doc("Reverse-engineers a database: tables from CREATE TABLE, relationships from foreign keys."),
         |s, p: SqlParams| {
+            let before = present(s);
             let tables = visiocraft_formats::data::parse_sql(&p.sql)?;
             let mut ids: HashMap<String, ShapeId> = HashMap::new();
             for (i, t) in tables.iter().enumerate().take(2000) {
@@ -427,15 +508,19 @@ pub fn register(r: &mut Registry) {
             meta.diagram_type = "er".into();
             s.apply(Op::SetDoc { part: DocPart::Meta, value: serde_json::to_value(meta).unwrap_or_default() })?;
             let only: Vec<u64> = ids.values().map(|i| i.0).collect();
+            // Room between the tables for the names of the relationships.
+            let longest = tables.iter().flat_map(|t| &t.foreign).map(|f| visiocraft_text::measure(&f.0, 0.1528)).fold(0.0, f64::max);
             crate::cmd::layout::apply(
                 s,
                 &crate::cmd::layout::LayoutParams {
                     algo: Some("layered".into()),
                     direction: Some("LR".into()),
+                    layer_gap: Some((longest + 0.5).clamp(0.8, 4.0)),
                     ids: Some(only),
                     ..Default::default()
                 },
             )?;
+            settle(s, &before)?;
             Ok(json!({"tables": tables.len(), "relationships": rels}))
         },
     );
@@ -443,13 +528,15 @@ pub fn register(r: &mut Registry) {
         m("data.toFlowchart", "Flowchart from data", "Flujograma desde datos", "Data", "Create from Data")
             .doc("Data Visualizer: a table of steps (id, text, next, type, lane) becomes a (cross-functional) flowchart."),
         |s, p: TableFlowParams| {
+            let before = present(s);
             let src = visiocraft_formats::data::read_csv("proceso", &p.csv)?;
-            let idc = col(&src, &["id", "paso_id", "step_id"]).unwrap_or(0);
-            let textc = col(&src, &["paso", "step", "texto", "text", "descripcion", "descripción", "nombre"])
+            let given = p.columns.unwrap_or_default();
+            let idc = chosen(&src, &given.id, &["id", "paso_id", "step_id"])?.unwrap_or(0);
+            let textc = chosen(&src, &given.text, &["paso", "step", "texto", "text", "descripcion", "descripción", "nombre"])?
                 .unwrap_or(1.min(src.columns.len().saturating_sub(1)));
-            let nextc = col(&src, &["siguiente", "next", "next_step", "destino"]);
-            let typec = col(&src, &["tipo", "type", "forma", "shape"]);
-            let lanec = col(&src, &["carril", "lane", "función", "funcion", "function", "rol"]);
+            let nextc = chosen(&src, &given.next, &["siguiente", "next", "next_step", "destino"])?;
+            let typec = chosen(&src, &given.kind, &["tipo", "type", "forma", "shape"])?;
+            let lanec = chosen(&src, &given.lane, &["carril", "lane", "función", "funcion", "function", "rol"])?;
             // Lanes first.
             let mut lanes: Vec<String> = Vec::new();
             if let Some(lc) = lanec {
@@ -477,6 +564,7 @@ pub fn register(r: &mut Registry) {
                         select: Some(false),
                     },
                 )?;
+                super::format::themed(s, id)?;
                 lane_ids.insert(l.clone(), id);
             }
             let mut ids: HashMap<String, ShapeId> = HashMap::new();
@@ -505,6 +593,7 @@ pub fn register(r: &mut Registry) {
                         select: Some(false),
                     },
                 )?;
+                super::format::themed(s, id)?;
                 link_row(s, id, &src, r)?;
                 ids.insert(key, id);
             }
@@ -539,6 +628,7 @@ pub fn register(r: &mut Registry) {
             set_doc_data(s, all)?;
             let only: Vec<u64> = ids.values().map(|i| i.0).collect();
             crate::cmd::layout::apply(s, &crate::cmd::layout::LayoutParams { ids: Some(only), ..Default::default() })?;
+            settle(s, &before)?;
             Ok(json!({"steps": ids.len(), "links": edges, "lanes": lanes.len()}))
         },
     );

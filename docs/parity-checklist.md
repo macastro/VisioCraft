@@ -1,6 +1,6 @@
 # Paridad de funciones (generado por `cargo xtask parity`)
 
-**169 / 169** funciones (100 %).
+**210 / 210** funciones (100 %).
 
 | Área | Función | Origen | Comandos | Estado |
 |---|---|---|---|---|
@@ -173,3 +173,44 @@
 | Print | Tiled printing | visio | `file.print` | ✅ |
 | Export | DXF export | visio | `file.export` | ✅ |
 | Export | draw.io export | lucid | `file.export` | ✅ |
+| Home | Drawing tools | visio | `shape.draw` | ✅ |
+| Home | Bullets, indents, case and text rotation | visio | `text.bullets`, `text.indent`, `text.case`, `text.rotate` | ✅ |
+| Home | Text block tool | visio | `text.block` | ✅ |
+| Home | Glow | visio | `format.glow` | ✅ |
+| Home | Change shape | visio | `shape.change` | ✅ |
+| Insert | Chart | visio | `insert.chart` | ✅ |
+| Insert | CAD drawing (DXF) | visio | `insert.cad` | ✅ |
+| Insert | Object (linked file) | visio | `insert.object` | ✅ |
+| Insert | Field | visio | `insert.field` | ✅ |
+| Insert | Symbol | visio | `insert.symbol` | ✅ |
+| Insert | ScreenTip | visio | `shape.screenTip` | ✅ |
+| Design | Theme variants | visio | `design.variant` | ✅ |
+| Design | Backgrounds | visio | `page.backgroundStyle` | ✅ |
+| Design | Auto size as you draw | visio | `page.autoExpand` | ✅ |
+| Data | Data graphic gallery | visio | `data.graphicStyle`, `data.graphicPosition`, `data.removeRule` | ✅ |
+| Data | Insert legend | visio | `data.legend` | ✅ |
+| Data | Automatic spacing | visio | `data.autoSpacing` | ✅ |
+| Process | New and linked subprocess | visio | `process.newSubprocess`, `process.linkPage` | ✅ |
+| Process | Ignore issues | visio | `diagram.ignore`, `diagram.unignore` | ✅ |
+| Process | Workflow import and export | visio | `workflow.import`, `workflow.export` | ✅ |
+| Process | Stage outline and new workflow | visio | `workflow.stages`, `workflow.create` | ✅ |
+| Review | Thesaurus | visio | `review.synonyms` | ✅ |
+| Review | Shape reports | visio | `report.shapes` | ✅ |
+| Draw | Ink to text | visio | `ink.toText` | ✅ |
+| Home | Gradient and pattern fills | visio | `format.fill` | ✅ |
+| Home | Compound, gradient and transparent lines | visio | `format.line` | ✅ |
+| Home | Reflection | visio | `format.reflection` | ✅ |
+| Home | Soft edges | visio | `format.softEdges` | ✅ |
+| Home | 3-D format (bevel, depth, contour, material) | visio | `format.bevel` | ✅ |
+| Home | 3-D rotation | visio | `format.rotate3d` | ✅ |
+| Home | Paste Special | visio | `edit.pasteSpecial` | ✅ |
+| Home | Paste as Hyperlink | visio | `edit.pasteLink` | ✅ |
+| Home | Theme and variant styles | visio | `format.quickStyle` | ✅ |
+| Home | Allow Themes / Remove Theme | visio | `format.allowThemes`, `format.removeTheme` | ✅ |
+| Home | Inner and perspective shadows | visio | `format.shadow` | ✅ |
+| Home | Auto Align | visio | `arrange.autoAlign` | ✅ |
+| Home | Auto Space and spacing options | visio | `arrange.autoSpace` | ✅ |
+| Home | Page breaks in arrangements | visio | `arrange.offPageBreaks`, `arrange.avoidPageBreaks` | ✅ |
+| Home | Rotate Diagram | visio | `arrange.rotateDiagram` | ✅ |
+| Home | Add to / Remove from Group, Convert to Group | visio | `arrange.addToGroup`, `arrange.removeFromGroup`, `arrange.toGroup` | ✅ |
+| Home | Lasso Select | visio | `select.lasso` | ✅ |

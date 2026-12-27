@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use visiocraft_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use visiocraft_doc::{Document, Page};
-use visiocraft_render::{Item, Paint, Scene, SceneOptions, View, build, encode_png, rasterize};
+use visiocraft_render::{Cap, Item, Paint, Scene, SceneOptions, View, build, encode_png, rasterize};
 
 mod dxf;
 mod icon;
@@ -70,7 +70,7 @@ pub fn svg(doc: &Document, page: &Page) -> String {
         f(r.height()),
         f(0.0)
     );
-    for item in &scene.items {
+    for (i, item) in scene.items.iter().enumerate() {
         match item {
             Item::Path { shape, path, fill, stroke } => {
                 let fill_attr = match fill {
@@ -88,8 +88,13 @@ pub fn svg(doc: &Document, page: &Page) -> String {
                         } else {
                             format!(" stroke-dasharray=\"{}\"", s.dash.iter().map(|d| f(*d)).collect::<Vec<_>>().join(" "))
                         };
+                        let cap = match s.cap {
+                            Cap::Flat => "",
+                            Cap::Round => " stroke-linecap=\"round\"",
+                            Cap::Extended => " stroke-linecap=\"square\"",
+                        };
                         format!(
-                            " stroke=\"{c}\" stroke-width=\"{}\" stroke-linejoin=\"round\"{}{dash}",
+                            " stroke=\"{c}\" stroke-width=\"{}\" stroke-linejoin=\"round\"{}{cap}{dash}",
                             f(s.width.max(0.005)),
                             o.replace("opacity", "stroke-opacity")
                         )
@@ -103,11 +108,17 @@ pub fn svg(doc: &Document, page: &Page) -> String {
                 let c = t.as_coeffs();
                 let weight = if run.bold { " font-weight=\"bold\"" } else { "" };
                 let style = if run.italic { " font-style=\"italic\"" } else { "" };
-                let deco = if run.underline { " text-decoration=\"underline\"" } else { "" };
+                let deco = match (run.underline, run.strike) {
+                    (true, true) => " text-decoration=\"underline line-through\"",
+                    (true, false) => " text-decoration=\"underline\"",
+                    (false, true) => " text-decoration=\"line-through\"",
+                    _ => "",
+                };
+                let family = if run.font.is_empty() { "Ubuntu, sans-serif".to_string() } else { format!("{}, Ubuntu, sans-serif", esc(&run.font)) };
                 let (col, o) = rgba(&run.paint);
                 let _ = writeln!(
                     out,
-                    "<text data-shape=\"{shape}\" transform=\"matrix({} {} {} {} {} {})\" font-family=\"Ubuntu, sans-serif\" font-size=\"{}\" fill=\"{col}\"{o}{weight}{style}{deco} xml:space=\"preserve\">{}</text>",
+                    "<text data-shape=\"{shape}\" transform=\"matrix({} {} {} {} {} {})\" font-family=\"{family}\" font-size=\"{}\" fill=\"{col}\"{o}{weight}{style}{deco} xml:space=\"preserve\">{}</text>",
                     f(c[0]),
                     f(c[1]),
                     f(c[2]),
@@ -118,18 +129,24 @@ pub fn svg(doc: &Document, page: &Page) -> String {
                     esc(&run.text)
                 );
             }
-            Item::Image { shape, rect, png } => {
+            Item::Image { shape, rect, png, clip } => {
                 use base64::Engine;
                 let data = base64::engine::general_purpose::STANDARD.encode(png);
+                let group = clip.as_ref().map(|c| {
+                    let _ = write!(out, "<clipPath id=\"c{i}\"><path d=\"{}\"/></clipPath><g clip-path=\"url(#c{i})\">", svg_d(c));
+                });
                 let _ = writeln!(
                     out,
-                    "<image data-shape=\"{shape}\" transform=\"matrix(1 0 0 -1 0 {})\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" href=\"data:image/png;base64,{data}\"/>",
+                    "<image data-shape=\"{shape}\" transform=\"matrix(1 0 0 -1 0 {})\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\" href=\"data:image/png;base64,{data}\"/>",
                     f(rect.y0 + rect.y1),
                     f(rect.x0),
                     f(rect.y0),
                     f(rect.width()),
                     f(rect.height())
                 );
+                if group.is_some() {
+                    out.push_str("</g>\n");
+                }
             }
         }
     }
@@ -205,8 +222,52 @@ fn color_op(p: &Paint, stroke: bool) -> String {
     format!("{} {} {} {}", f(p.r as f64), f(p.g as f64), f(p.b as f64), if stroke { "RG" } else { "rg" })
 }
 
+/// What the pages of a PDF share: pictures and degrees of transparency.
+#[derive(Default)]
+struct Shared {
+    /// Hash, width, height, colours and opacity (compressed) of each picture.
+    images: Vec<(u64, u32, u32, Vec<u8>, Vec<u8>)>,
+    alphas: std::collections::BTreeSet<u8>,
+}
+
+fn squeeze(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = e.write_all(data);
+    e.finish().unwrap_or_default()
+}
+
+impl Shared {
+    fn image(&mut self, png: &[u8]) -> Option<usize> {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        png.hash(&mut h);
+        let key = h.finish();
+        if let Some(i) = self.images.iter().position(|x| x.0 == key) {
+            return Some(i);
+        }
+        let (w, h, data) = visiocraft_render::decode_png(png)?;
+        let (mut rgb, mut alpha) = (Vec::new(), Vec::new());
+        for p in data.as_chunks::<4>().0 {
+            let a = u32::from(p[3]);
+            for c in &p[..3] {
+                rgb.push((u32::from(*c) * 255).checked_div(a).unwrap_or(0).min(255) as u8);
+            }
+            alpha.push(p[3]);
+        }
+        self.images.push((key, w, h, squeeze(&rgb), squeeze(&alpha)));
+        Some(self.images.len() - 1)
+    }
+    /// The operator that sets the opacity of what follows.
+    fn alpha(&mut self, a: f32) -> String {
+        let a = (a.clamp(0.0, 1.0) * 100.0).round() as u8;
+        self.alphas.insert(a);
+        format!("/G{a} gs")
+    }
+}
+
 /// The content stream drawing a scene (page units: inches, y-up, already scaled by the caller).
-fn pdf_content(scene: &Scene) -> String {
+fn pdf_content(scene: &Scene, shared: &mut Shared) -> String {
     let mut out = String::new();
     for item in &scene.items {
         match item {
@@ -215,34 +276,68 @@ fn pdf_content(scene: &Scene) -> String {
                 if fill.is_none() && stroke.is_none() {
                     continue;
                 }
-                pdf_path(&mut out, &path);
+                // The state comes before the path. Fill and line may differ in opacity.
+                let see = |p: &Option<Paint>| p.map_or(1.0, |p| p.a);
+                let (fa, sa) = (see(fill), see(&stroke.as_ref().map(|s| s.paint)));
+                if fill.is_some() && stroke.is_some() && (fa - sa).abs() > 0.005 {
+                    let (Some(fl), Some(st)) = (fill, stroke) else { continue };
+                    let parts = [(Some(*fl), None), (None, Some(st.clone()))].map(|(fill, stroke)| Item::Path {
+                        shape: visiocraft_doc::ShapeId(0),
+                        path: path.clone(),
+                        fill,
+                        stroke,
+                    });
+                    out.push_str(&pdf_content(&Scene { items: parts.to_vec(), ..Scene::default() }, shared));
+                    continue;
+                }
+                let _ = writeln!(out, "{}", shared.alpha(if fill.is_some() { fa } else { sa }));
                 if let Some(s) = stroke {
-                    let _ = writeln!(out, "{} {} w 1 j", color_op(&s.paint, true), f(s.width.max(0.003)));
+                    let cap = match s.cap {
+                        Cap::Flat => 0,
+                        Cap::Round => 1,
+                        Cap::Extended => 2,
+                    };
+                    let _ = writeln!(out, "{} {} w 1 j {cap} J", color_op(&s.paint, true), f(s.width.max(0.003)));
                     if s.dash.is_empty() {
                         out.push_str("[] 0 d\n");
                     } else {
                         let _ = writeln!(out, "[{}] 0 d", s.dash.iter().map(|d| f(*d)).collect::<Vec<_>>().join(" "));
                     }
                 }
+                if let Some(fl) = fill {
+                    let _ = writeln!(out, "{}", color_op(fl, false));
+                }
+                pdf_path(&mut out, &path);
                 match (fill, stroke) {
-                    (Some(fl), Some(_)) => {
-                        let _ = writeln!(out, "{} B", color_op(fl, false));
-                    }
-                    (Some(fl), None) => {
-                        let _ = writeln!(out, "{} f", color_op(fl, false));
-                    }
+                    (Some(_), Some(_)) => out.push_str("B\n"),
+                    (Some(_), None) => out.push_str("f\n"),
                     (None, Some(_)) => out.push_str("S\n"),
                     (None, None) => {}
                 }
             }
             Item::Text { run, .. } => {
                 // Text as outlines: exact, and no font embedding needed.
-                let p = pdf_quads_to_cubics(&(run.transform * visiocraft_text::outline(&run.text, run.size, Point::ZERO)));
+                let p = pdf_quads_to_cubics(&(run.transform * visiocraft_text::outline_in(&run.font, &run.text, run.size, Point::ZERO)));
+                let _ = writeln!(out, "{}", shared.alpha(run.paint.a));
                 pdf_path(&mut out, &p);
                 let _ = writeln!(out, "{} f", color_op(&run.paint, false));
+                for (on, height) in [(run.underline, -0.12), (run.strike, 0.26)] {
+                    if on {
+                        let w = visiocraft_text::measure_in(&run.font, &run.text, run.size);
+                        let bar = visiocraft_doc::kurbo::Rect::new(0.0, run.size * (height - 0.03), w, run.size * (height + 0.03));
+                        pdf_path(&mut out, &(run.transform * visiocraft_doc::kurbo::Shape::to_path(&bar, 1e-3)));
+                        let _ = writeln!(out, "{} f", color_op(&run.paint, false));
+                    }
+                }
             }
-            Item::Image { rect, .. } => {
-                let _ = writeln!(out, "0.85 0.85 0.85 rg {} {} {} {} re f", f(rect.x0), f(rect.y0), f(rect.width()), f(rect.height()));
+            Item::Image { rect, png, clip, .. } => {
+                let Some(i) = shared.image(png) else { continue };
+                let _ = writeln!(out, "q {}", shared.alpha(1.0));
+                if let Some(c) = clip {
+                    pdf_path(&mut out, &pdf_quads_to_cubics(c));
+                    out.push_str("W n\n");
+                }
+                let _ = writeln!(out, "{} 0 0 {} {} {} cm /Im{i} Do Q", f(rect.width()), f(rect.height()), f(rect.x0), f(rect.y0));
             }
         }
     }
@@ -294,15 +389,25 @@ impl Default for PrintOptions {
 pub fn pdf(doc: &Document, pages: &[&Page], paper: Option<(f64, f64)>, overlap: f64) -> Vec<u8> {
     match paper {
         Some(paper) => pdf_print(doc, pages, &PrintOptions { paper, overlap, margin: 0.0, center: false, ..PrintOptions::default() }),
-        None => pdf_sheets(pages.iter().map(|page| {
-            let scene = build(doc, page, &SceneOptions { printing: true, ..SceneOptions::default() });
-            let r = export_rect(page, &scene);
-            let body = pdf_content(&scene);
-            let (x, y, w, h) = (f(r.x0), f(r.y0), f(r.width()), f(r.height()));
-            let content =
-                format!("q 72 0 0 72 0 0 cm 1 0 0 1 {} {} cm {x} {y} {w} {h} re W n\n1 1 1 rg {x} {y} {w} {h} re f\n{body}Q\n", f(-r.x0), f(-r.y0));
-            (content, r.width() * 72.0, r.height() * 72.0)
-        })),
+        None => {
+            let mut shared = Shared::default();
+            let sheets = pages
+                .iter()
+                .map(|page| {
+                    let scene = build(doc, page, &SceneOptions { printing: true, ..SceneOptions::default() });
+                    let r = export_rect(page, &scene);
+                    let body = pdf_content(&scene, &mut shared);
+                    let (x, y, w, h) = (f(r.x0), f(r.y0), f(r.width()), f(r.height()));
+                    let content = format!(
+                        "q 72 0 0 72 0 0 cm 1 0 0 1 {} {} cm {x} {y} {w} {h} re W n\n1 1 1 rg {x} {y} {w} {h} re f\n{body}Q\n",
+                        f(-r.x0),
+                        f(-r.y0)
+                    );
+                    (content, r.width() * 72.0, r.height() * 72.0)
+                })
+                .collect();
+            pdf_sheets(sheets, &shared)
+        }
     }
 }
 
@@ -364,10 +469,11 @@ pub fn pdf_print(doc: &Document, pages: &[&Page], o: &PrintOptions) -> Vec<u8> {
     let overlap = if o.overlap.is_finite() { o.overlap.clamp(0.0, 2.0) } else { 0.25 };
     // (content, page name) per sheet; header/footer are added once the count is known.
     let mut sheets: Vec<(String, String)> = Vec::new();
+    let mut shared = Shared::default();
     for page in pages {
         let scene = build(doc, page, &SceneOptions { printing: true, ..SceneOptions::default() });
         let r = export_rect(page, &scene);
-        let body = pdf_content(&scene);
+        let body = pdf_content(&scene, &mut shared);
         let gridlines = if o.gridlines { grid(r) } else { String::new() };
         let k = match o.fit {
             Some((nx, ny)) => {
@@ -405,33 +511,58 @@ pub fn pdf_print(doc: &Document, pages: &[&Page], o: &PrintOptions) -> Vec<u8> {
         }
     }
     let count = sheets.len();
-    pdf_sheets(sheets.into_iter().enumerate().map(|(i, (mut content, name))| {
-        let top = Band { sheet: i + 1, count, page_name: &name, x: m, y: ph - m - 0.18, w: pw - 2.0 * m };
-        let bottom = Band { y: m + 0.06, ..top };
-        content.push_str(&header_footer(&o.header, o, &top));
-        content.push_str(&header_footer(&o.footer, o, &bottom));
-        content.push_str("Q\n");
-        (content, pw * 72.0, ph * 72.0)
-    }))
+    let sheets = sheets
+        .into_iter()
+        .enumerate()
+        .map(|(i, (mut content, name))| {
+            let top = Band { sheet: i + 1, count, page_name: &name, x: m, y: ph - m - 0.18, w: pw - 2.0 * m };
+            let bottom = Band { y: m + 0.06, ..top };
+            content.push_str(&header_footer(&o.header, o, &top));
+            content.push_str(&header_footer(&o.footer, o, &bottom));
+            content.push_str("Q\n");
+            (content, pw * 72.0, ph * 72.0)
+        })
+        .collect();
+    pdf_sheets(sheets, &shared)
 }
 
 /// Assembles a PDF from (content stream, width pt, height pt) sheets.
-fn pdf_sheets(sheets: impl Iterator<Item = (String, f64, f64)>) -> Vec<u8> {
-    let sheets: Vec<(String, f64, f64)> = sheets.collect();
-    let mut objects: Vec<String> = Vec::new();
-    // 1 catalog, 2 pages, then (page, content) pairs.
+fn pdf_sheets(sheets: Vec<(String, f64, f64)>, shared: &Shared) -> Vec<u8> {
+    let mut objects: Vec<Vec<u8>> = Vec::new();
+    // 1 catalog, 2 pages, then (page, content) pairs, then the pictures with their masks.
     let kids: Vec<String> = (0..sheets.len()).map(|i| format!("{} 0 R", 3 + i * 2)).collect();
+    let first = 3 + sheets.len() * 2;
+    let images: String = (0..shared.images.len()).map(|i| format!("/Im{i} {} 0 R ", first + i * 2)).collect();
+    let states: String = shared.alphas.iter().map(|a| format!("/G{a} << /ca {0} /CA {0} >> ", f(f64::from(*a) / 100.0))).collect();
+    let resources = format!("<< /XObject << {images}>> /ExtGState << {states}>> >>");
     objects.push("<< /Type /Catalog /Pages 2 0 R >>".into());
-    objects.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), sheets.len()));
+    objects.push(format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), sheets.len()).into());
     for (i, (content, w, h)) in sheets.iter().enumerate() {
-        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R /Resources << >> >>", f(*w), f(*h), 4 + i * 2));
-        objects.push(format!("<< /Length {} >>\nstream\n{content}endstream", content.len()));
+        objects.push(
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R /Resources {resources} >>", f(*w), f(*h), 4 + i * 2).into(),
+        );
+        objects.push(format!("<< /Length {} >>\nstream\n{content}endstream", content.len()).into());
+    }
+    for (i, (_, w, h, rgb, alpha)) in shared.images.iter().enumerate() {
+        let mask = format!(" /SMask {} 0 R", first + i * 2 + 1);
+        for (space, extra, data) in [("DeviceRGB", mask.as_str(), rgb), ("DeviceGray", "", alpha)] {
+            let mut o = format!(
+                "<< /Type /XObject /Subtype /Image /Width {w} /Height {h} /ColorSpace /{space} /BitsPerComponent 8 /Interpolate true /Filter /FlateDecode{extra} /Length {} >>\nstream\n",
+                data.len()
+            )
+            .into_bytes();
+            o.extend_from_slice(data);
+            o.extend_from_slice(b"\nendstream");
+            objects.push(o);
+        }
     }
     let mut pdf = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::new();
     for (i, o) in objects.iter().enumerate() {
         offsets.push(pdf.len());
-        pdf.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
+        pdf.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        pdf.extend_from_slice(o);
+        pdf.extend_from_slice(b"\nendobj\n");
     }
     let xref = pdf.len();
     let mut x = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
@@ -471,5 +602,30 @@ mod tests {
         assert!(count >= 2, "tiled into {count} sheets");
         let img = png(&d, &d.pages[0], 72.0).unwrap();
         assert_eq!(&img[1..4], b"PNG");
+    }
+
+    /// Pictures came out as grey boxes and transparent colours as solid ones; every object must
+    /// also start where the cross-reference table says.
+    #[test]
+    fn a_pdf_has_its_pictures_and_transparency() {
+        use base64::Engine;
+        let mut d = doc();
+        let mut a = Shape::new(ShapeId(2), ShapeKind::Image);
+        for (n, v) in [(names::PIN_X, 5.0), (names::PIN_Y, 5.0), (names::WIDTH, 1.0), (names::HEIGHT, 1.0)] {
+            a.set(n, v);
+        }
+        a.image = Some(base64::engine::general_purpose::STANDARD.encode(png(&d, &d.pages[0], 10.0).unwrap()));
+        d.pages[0].add(a);
+        d.pages[0].shapes.get_mut(&ShapeId(1)).unwrap().set(names::FILL_TRANSPARENCY, 0.4);
+        let p = pdf(&d, &[&d.pages[0]], None, 0.0);
+        let text = String::from_utf8_lossy(&p);
+        assert!(text.contains("/Subtype /Image") && text.contains("/SMask") && text.contains("/Im0 Do"));
+        assert!(text.contains("/G60 << /ca 0.6 /CA 0.6 >>") && text.contains("/G60 gs"), "no transparency");
+        let find = |what: &[u8]| p.windows(what.len()).position(|w| w == what).unwrap();
+        let table = String::from_utf8_lossy(&p[find(b"xref\n")..]).into_owned();
+        for (i, line) in table.lines().skip(3).take_while(|l| l.ends_with("n ") || l.ends_with(" n")).enumerate() {
+            let at: usize = line[..10].parse().unwrap();
+            assert!(p[at..].starts_with(format!("{} 0 obj", i + 1).as_bytes()), "object {}", i + 1);
+        }
     }
 }

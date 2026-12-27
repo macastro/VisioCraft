@@ -44,6 +44,9 @@ pub struct Page {
     /// Page size (inches).
     pub width: f64,
     pub height: f64,
+    /// The page grows and shrinks by whole sheets of this size to hold the drawing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_size: Option<(f64, f64)>,
     #[serde(default)]
     pub scale: DrawingScale,
     /// An infinite whiteboard canvas (page size only bounds printing).
@@ -57,6 +60,12 @@ pub struct Page {
     /// Grid spacing (inches); 0 = automatic.
     #[serde(default)]
     pub grid: f64,
+    /// Room left between shapes by automatic spacing: across and down (inches).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<(f64, f64)>,
+    /// Automatic arrangements keep shapes off the edges of the sheets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub avoid_breaks: bool,
     /// Page-level XML VisioCraft doesn't model (VSDX), written back verbatim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preserved_xml: Option<String>,
@@ -71,12 +80,15 @@ impl Page {
             background_page: None,
             width: 11.0,
             height: 8.5,
+            auto_size: None,
             scale: DrawingScale::default(),
             infinite: false,
             shapes: OrdMap::new(),
             z: Vector::new(),
             layers: Vec::new(),
             grid: 0.0,
+            spacing: None,
+            avoid_breaks: false,
             preserved_xml: None,
         }
     }

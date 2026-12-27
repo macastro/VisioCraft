@@ -2,7 +2,7 @@
 //! and curved.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 
 use serde::{Deserialize, Serialize};
 
@@ -161,14 +161,18 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
     let fs = pick_side(from, to.point);
     let ts = pick_side(to, from.point);
     let (fd, td) = (fs.dir(), ts.dir());
-    let a = Point::new(from.point.x + fd.0 * MARGIN, from.point.y + fd.1 * MARGIN);
-    let b = Point::new(to.point.x + td.0 * MARGIN, to.point.y + td.1 * MARGIN);
+    // Two sides that face each other across a narrow gap: the line turns in its middle.
+    let gap = (to.point.x - from.point.x) * fd.0 + (to.point.y - from.point.y) * fd.1;
+    let facing = (fd.0 + td.0).abs() + (fd.1 + td.1).abs() < 1e-9;
+    let margin = if facing && gap > 1e-3 { MARGIN.min(gap / 2.0) } else { MARGIN };
+    let a = Point::new(from.point.x + fd.0 * margin, from.point.y + fd.1 * margin);
+    let b = Point::new(to.point.x + td.0 * margin, to.point.y + td.1 * margin);
     // Nearby obstacles only.
     let area = Rect::from_points(a, b).inflate(3.0, 3.0);
     let mut obs: Vec<Rect> = obstacles
         .iter()
         .filter(|r| r.is_finite() && r.width() >= 0.0 && r.height() >= 0.0)
-        .map(|r| r.inflate(MARGIN - 1e-6, MARGIN - 1e-6))
+        .map(|r| r.inflate(margin - 1e-6, margin - 1e-6))
         .filter(|r| r.intersect(area).area() > 0.0 && !inside(r, a) && !inside(r, b))
         .collect();
     if obs.len() > MAX_OBSTACLES {
@@ -176,6 +180,11 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
         obs.sort_by(|p, q| (p.center() - c).hypot2().partial_cmp(&(q.center() - c).hypot2()).unwrap_or(Ordering::Equal));
         obs.truncate(MAX_OBSTACLES);
     }
+    // A shape drawn behind others (a lane, a backdrop) is a background, not an obstacle.
+    let within = |q: &Rect, r: &Rect| q.x0 >= r.x0 && q.y0 >= r.y0 && q.x1 <= r.x1 && q.y1 <= r.y1 && q.area() < r.area() * 0.9;
+    let behind: Vec<bool> = obs.iter().map(|r| obs.iter().any(|q| within(q, r))).collect();
+    let mut flags = behind.into_iter();
+    obs.retain(|_| !flags.next().unwrap_or(false));
     let mut xs = vec![a.x, b.x, (a.x + b.x) / 2.0];
     let mut ys = vec![a.y, b.y, (a.y + b.y) / 2.0];
     for r in &obs {
@@ -196,7 +205,6 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
     };
     let start = ay * nx + ax;
     let goal = by * nx + bx;
-    let free = |p: Point| !obs.iter().any(|r| inside(r, p));
     let h = |i: usize| {
         let p = at(i);
         (p.x - b.x).abs() + (p.y - b.y).abs()
@@ -209,11 +217,45 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
         Side::Bottom => 3,
         Side::Any => 4,
     };
-    let mut best: HashMap<(usize, u8), f64> = HashMap::new();
-    let mut prev: HashMap<(usize, u8), (usize, u8)> = HashMap::new();
+    let end_dir = match ts {
+        Side::Left => 0,
+        Side::Right => 1,
+        Side::Bottom => 2,
+        Side::Top => 3,
+        Side::Any => 4,
+    };
+    let mid = a.midpoint(b);
+    // One entry for each node and direction of arrival. Zero is "not yet" in both tables:
+    // memory that comes zeroed costs nothing until it is used, and most of a big grid never is.
+    // `best` holds the cost plus one, and `prev` the slot plus one.
+    let slot = |node: usize, dir: u8| node * 5 + usize::from(dir);
+    let mut best = vec![0.0f64; nx * ny * 5];
+    let mut prev = vec![0usize; nx * ny * 5];
+    // What the obstacles cover: bit 0, the step to the right of a node; bit 1, the one upwards;
+    // bit 2, the node itself. Drawn once, as the search passes over the same ones many times.
+    let mut shut = vec![0u8; nx * ny];
+    for r in &obs {
+        let near =
+            |v: &[f64], lo: f64, hi: f64| (v.partition_point(|q| *q < lo).saturating_sub(1), (v.partition_point(|q| *q <= hi) + 1).min(v.len()));
+        let ((i0, i1), (j0, j1)) = (near(&xs, r.x0, r.x1), near(&ys, r.y0, r.y1));
+        for j in j0..j1 {
+            for i in i0..i1 {
+                let node = j * nx + i;
+                let p = at(node);
+                let right = i + 1 < nx && blocks(r, p, at(node + 1));
+                let up = j + 1 < ny && blocks(r, p, at(node + nx));
+                if let Some(s) = shut.get_mut(node) {
+                    *s |= u8::from(right) | u8::from(up) << 1 | u8::from(inside(r, p)) << 2;
+                }
+            }
+        }
+    }
+    let covered = |node: usize, bit: u8| shut.get(node).is_some_and(|s| s & bit != 0);
     let mut heap = BinaryHeap::new();
     heap.push(St { f: h(start), g: 0.0, node: start, dir: start_dir });
-    best.insert((start, start_dir), 0.0);
+    if let Some(b) = best.get_mut(slot(start, start_dir)) {
+        *b = 1.0;
+    }
     let mut end: Option<(usize, u8)> = None;
     let mut pops = 0usize;
     while let Some(St { g, node, dir, .. }) = heap.pop() {
@@ -225,7 +267,7 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
             end = Some((node, dir));
             break;
         }
-        if best.get(&(node, dir)).is_some_and(|b| *b < g - 1e-12) {
+        if best.get(slot(node, dir)).is_some_and(|b| *b - 1.0 < g - 1e-12) {
             continue;
         }
         let (ix, iy) = (node % nx, node / nx);
@@ -238,15 +280,22 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
         ];
         for (m, d) in nbrs.into_iter().flatten() {
             let q = at(m);
-            if !free(q) && m != goal || obs.iter().any(|r| blocks(r, p, q)) {
-                continue;
-            }
             // No immediate U-turns back into the start direction.
             let bend = if dir == 4 || dir == d { 0.0 } else { BEND };
-            let ng = g + (q - p).hypot() + bend;
-            if best.get(&(m, d)).is_none_or(|b| ng < *b - 1e-12) {
-                best.insert((m, d), ng);
-                prev.insert((m, d), (node, dir));
+            // Arriving sideways costs the turn into the shape too.
+            let bend = if m == goal && end_dir != 4 && d != end_dir { bend + BEND } else { bend };
+            // Of the routes that cost the same, the one that turns halfway.
+            let off = if d < 2 { (p.y - mid.y).abs() } else { (p.x - mid.x).abs() };
+            let ng = g + (q - p).hypot() * (1.0 + 0.01 * off / (1.0 + off)) + bend;
+            if best.get(slot(m, d)).is_none_or(|b| *b > 0.0 && ng >= *b - 1.0 - 1e-12) {
+                continue;
+            }
+            if covered(node.min(m), if d < 2 { 1 } else { 2 }) || covered(m, 4) && m != goal {
+                continue;
+            }
+            if let (Some(b), Some(from)) = (best.get_mut(slot(m, d)), prev.get_mut(slot(m, d))) {
+                *b = ng + 1.0;
+                *from = slot(node, dir) + 1;
                 heap.push(St { f: ng + h(m), g: ng, node: m, dir: d });
             }
         }
@@ -254,13 +303,13 @@ fn orthogonal(from: Port, to: Port, obstacles: &[Rect]) -> Vec<Point> {
     let Some(mut cur) = end else { return elbow(from.point, fs, to.point) };
     let mut pts = vec![at(cur.0)];
     let mut guard = 0;
-    while let Some(p) = prev.get(&cur) {
+    while let Some(p) = prev.get(slot(cur.0, cur.1)).and_then(|p| p.checked_sub(1)) {
         guard += 1;
         if guard > nx * ny * 4 + 8 {
             break;
         }
-        pts.push(at(p.0));
-        cur = *p;
+        cur = (p / 5, (p % 5) as u8);
+        pts.push(at(cur.0));
     }
     pts.reverse();
     let mut full = vec![from.point];

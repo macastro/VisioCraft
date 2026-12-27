@@ -92,3 +92,30 @@ fn hostile_inputs_are_safe() {
             .is_empty()
     );
 }
+
+fn ortho(a: (f64, f64, Side), b: (f64, f64, Side), obs: &[Rect]) -> Vec<Point> {
+    let port = |p: (f64, f64, Side)| Port { point: Point::new(p.0, p.1), side: p.2 };
+    route(port(a), port(b), obs, RouteStyle::Orthogonal)
+}
+
+#[test]
+fn an_elbow_turns_halfway() {
+    let p = ortho((0.0, 0.0, Side::Right), (4.0, 2.0, Side::Left), &[]);
+    assert_eq!(p, vec![Point::new(0.0, 0.0), Point::new(2.0, 0.0), Point::new(2.0, 2.0), Point::new(4.0, 2.0)]);
+}
+
+#[test]
+fn a_narrow_gap_is_crossed_without_zigzag() {
+    let boxes = [Rect::new(0.0, 2.0, 1.0, 3.0), Rect::new(1.14, 0.0, 2.14, 1.0)];
+    let p = ortho((1.0, 2.5, Side::Right), (1.14, 0.5, Side::Left), &boxes);
+    assert_eq!(p.len(), 4, "{p:?}");
+    assert!((p[1].x - 1.07).abs() < 1e-6, "{p:?}");
+}
+
+#[test]
+fn a_backdrop_is_not_an_obstacle() {
+    // A lane with a shape in it lies between the two ends: straight through, not around.
+    let obs = [Rect::new(-5.0, 1.0, 5.0, 3.0), Rect::new(2.0, 1.5, 3.0, 2.5)];
+    let p = ortho((0.0, 0.0, Side::Top), (0.0, 4.0, Side::Bottom), &obs);
+    assert_eq!(p, vec![Point::new(0.0, 0.0), Point::new(0.0, 4.0)]);
+}

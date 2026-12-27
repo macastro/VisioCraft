@@ -157,7 +157,11 @@ pub fn register(r: &mut Registry) {
     r.add(
         m("layout.apply", "Re-Layout Page", "Rediseñar página", "Design", "Layout")
             .doc("Lays out the page's graph automatically (layered, tree, radial, force, mind map…)."),
-        |s, p: LayoutParams| apply(s, &p),
+        |s, p: LayoutParams| {
+            let v = apply(s, &p)?;
+            super::position::respect_breaks(s, &p.ids)?;
+            Ok(v)
+        },
     );
     r.add(m("layout.list", "Arrange list", "Ordenar lista", "", ""), |s, p: super::Ids| {
         for c in s.targets(&p.ids) {

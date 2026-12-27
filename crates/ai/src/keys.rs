@@ -11,7 +11,24 @@ pub fn profile_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("VISIOCRAFT_PROFILE_DIR") {
         return PathBuf::from(d);
     }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("visiocraft")).unwrap_or_else(std::env::temp_dir)
+    #[cfg(windows)]
+    if let Some(d) = std::env::var_os("APPDATA") {
+        return PathBuf::from(d).join("VisioCraft");
+    }
+    unix_profile().unwrap_or_else(std::env::temp_dir)
+}
+
+fn unix_profile() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("visiocraft"))
+}
+
+/// Where earlier versions kept the keys on Windows (which has no `HOME`): read, never written.
+fn earlier_paths() -> Vec<PathBuf> {
+    if cfg!(windows) && std::env::var_os("VISIOCRAFT_PROFILE_DIR").is_none() {
+        unix_profile().into_iter().chain([std::env::temp_dir()]).map(|d| d.join("ai-keys.json")).collect()
+    } else {
+        Vec::new()
+    }
 }
 
 fn path() -> PathBuf {
@@ -19,7 +36,11 @@ fn path() -> PathBuf {
 }
 
 fn load_all() -> BTreeMap<String, String> {
-    std::fs::read_to_string(path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    std::iter::once(path())
+        .chain(earlier_paths())
+        .find_map(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
 }
 
 /// The key for a provider, if any.

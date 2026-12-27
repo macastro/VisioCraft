@@ -118,6 +118,17 @@ fn call(f: Func, args: &[CellValue], env: &dyn Env) -> CellValue {
             let c = |v: f64| v.clamp(0.0, 255.0).round() as u8;
             CellValue::Str(format!("#{:02X}{:02X}{:02X}", c(n(0)), c(n(1)), c(n(2))))
         }
+        Func::Red | Func::Green | Func::Blue => {
+            let at = match f {
+                Func::Red => 1,
+                Func::Green => 3,
+                _ => 5,
+            };
+            let c = s(0);
+            // What is not a colour counts as white, like an empty fill.
+            let v = c.strip_prefix('#').and(c.get(at..at + 2)).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or(255);
+            CellValue::Num(f64::from(v))
+        }
         Func::Bound => finite(n(0).clamp(n(1).min(n(2)), n(1).max(n(2)))),
         Func::IsErr => CellValue::Bool(args.first().is_some_and(CellValue::is_error)),
         Func::Magnitude => finite(n(0).hypot(n(1))),

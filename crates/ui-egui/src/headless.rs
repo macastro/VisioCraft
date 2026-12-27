@@ -110,6 +110,8 @@ pub fn screenshot(app: &mut VisioApp, w: u32, h: u32) -> Result<Vec<u8>, String>
     let mut textures: HashMap<TextureId, Tex> = HashMap::new();
     let mut last = None;
     for _ in 0..4 {
+        // Windows and menus as they end up, not half faded in (the first frame sets the user's look).
+        ctx.all_styles_mut(|s| s.animation_time = 0.0);
         let input = RawInput { screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(w as f32, h as f32))), ..RawInput::default() };
         let mut out = ctx.run_ui(input, |ui| app.draw(ui));
         apply_delta(&mut textures, &out.textures_delta);

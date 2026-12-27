@@ -10,4 +10,4 @@ tomaron las **recomendaciones del propio plan** como valor por defecto. Cualquie
 | D-3 Oráculos | **Sin Visio, Miro ni Lucidchart en la máquina**: la fidelidad VSDX se limita a lo documentado en [MS-VSDX]; el corpus es sintético (`crates/formats/src/corpus.rs`) y se verifica por ida y vuelta | No hay licencia disponible | Añadir escenarios observados en `plan/visio/` |
 | D-4 Nombre | **"VisioCraft" solo como nombre interno**. Antes de publicar debe elegirse otro (propuesta: *DiagramCraft*). Extensión `.vcraft` | "Visio" es marca registrada de Microsoft | Renombrar paquetes `visiocraft-*` |
 | D-5 Iconos de nube | **Solo importación por el usuario** (SVG a galería) | Licencias de iconos de AWS/Azure/GCP | — |
-| D-6 Publicación | **Nada publicado**: sin firma, sin servidor público; `visiocraft-server` es autoalojable | Es decisión del dueño | — |
+| D-6 Publicación | **Nada publicado**: firma autofirmada en Windows para pruebas (`VISIOCRAFT_SIGN_WINDOWS`), sin servidor público; `visiocraft-server` es autoalojable | Es decisión del dueño | — |

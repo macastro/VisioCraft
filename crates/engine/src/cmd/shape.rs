@@ -201,7 +201,12 @@ pub fn move_by(s: &mut Session, ids: &[ShapeId], dx: f64, dy: f64) -> Result<(),
         return Err(CmdError::Params("dx and dy must be finite".into()));
     }
     let Some(page) = s.page() else { return fail("no page") };
-    let mut all: Vec<ShapeId> = ids.to_vec();
+    // What is inside something that moves too, goes with it.
+    let carried = |id: ShapeId| {
+        let up = |i: ShapeId| page.shape(i).and_then(|x| x.parent);
+        std::iter::successors(up(id), |p| up(*p)).take(64).any(|p| ids.contains(&p))
+    };
+    let mut all: Vec<ShapeId> = ids.iter().copied().filter(|i| !carried(*i)).collect();
     for id in ids {
         if page.shape(*id).is_some_and(|x| x.kind == ShapeKind::Container || x.kind == ShapeKind::Frame) {
             all.extend(members(page, *id));
@@ -225,6 +230,14 @@ pub fn move_by(s: &mut Session, ids: &[ShapeId], dx: f64, dy: f64) -> Result<(),
         } else if sh.parent.is_none() {
             let (x, y) = (s.num(*id, names::PIN_X), s.num(*id, names::PIN_Y));
             s.set_nums(*id, &[(names::PIN_X, x + dx), (names::PIN_Y, y + dy)])?;
+        } else if let Some(g) = s.page().and_then(|p| p.shape(sh.parent?).map(|g| visiocraft_doc::transform(&s.doc, p, g))) {
+            // In a group, its pin counts in the group's axes.
+            let [a, b, c, d, ..] = g.inverse().as_coeffs();
+            let (x, y) = (s.num(*id, names::PIN_X), s.num(*id, names::PIN_Y));
+            let (px, py) = (x + a * dx + c * dy, y + b * dx + d * dy);
+            if px.is_finite() && py.is_finite() {
+                s.set_nums(*id, &[(names::PIN_X, px), (names::PIN_Y, py)])?;
+            }
         }
     }
     membership(s, ids)
@@ -354,18 +367,40 @@ pub fn json_cell(v: &Value) -> Cell {
     }
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteParams {
+    #[serde(default)]
+    pub ids: Option<Vec<u64>>,
+    /// Also the connectors glued to them.
+    #[serde(default)]
+    pub connectors: bool,
+}
+
 pub fn register(r: &mut Registry) {
     r.add(
         m("shape.add", "Add shape", "Agregar forma", "Home", "Tools").key("").doc("Adds an instance of a master at (x, y); returns its id."),
         |s, p: AddParams| {
             let id = add_master(s, &p)?;
+            super::format::themed(s, id)?;
             Ok(json!({"id": id.0}))
         },
     );
-    r.add(m("shape.delete", "Delete", "Eliminar", "Home", "Editing").key("Delete"), |s, p: Ids| {
-        let ids = s.targets(&p.ids);
+    r.add(m("shape.delete", "Delete", "Eliminar", "Home", "Editing").key("Delete"), |s, p: DeleteParams| {
+        let mut ids = s.targets(&p.ids);
         if ids.is_empty() {
             return fail("nothing to delete");
+        }
+        if p.connectors {
+            let loose: Vec<ShapeId> = s
+                .page()
+                .map(|g| g.shapes.values())
+                .into_iter()
+                .flatten()
+                .filter(|c| c.kind.is_one_d() && [c.begin_glue, c.end_glue].iter().flatten().any(|g| ids.contains(&g.shape)))
+                .map(|c| c.id)
+                .collect();
+            ids.extend(loose.into_iter().filter(|c| !ids.contains(c)).collect::<Vec<_>>());
         }
         for id in &ids {
             if s.shape(*id).is_some() {
@@ -382,8 +417,12 @@ pub fn register(r: &mut Registry) {
     });
     r.add(m("shape.setPosition", "Position", "Posición", "Home", "Arrange"), |s, p: PosParams| {
         for id in s.targets(&p.ids) {
-            let dx = p.x.map(|x| x - s.num(id, names::PIN_X)).unwrap_or(0.0);
-            let dy = p.y.map(|y| y - s.num(id, names::PIN_Y)).unwrap_or(0.0);
+            // On the page, also for a shape inside a group.
+            let pin = visiocraft_doc::kurbo::Point::new(s.num(id, names::PIN_X), s.num(id, names::PIN_Y));
+            let group = s.page().and_then(|g| Some(visiocraft_doc::transform(&s.doc, g, g.shape(g.shape(id)?.parent?)?)));
+            let pin = group.map_or(pin, |t| t * pin);
+            let dx = p.x.map(|x| x - pin.x).unwrap_or(0.0);
+            let dy = p.y.map(|y| y - pin.y).unwrap_or(0.0);
             move_by(s, &[id], dx, dy)?;
         }
         ok()
@@ -530,6 +569,7 @@ pub fn register(r: &mut Registry) {
             s,
             &AddParams { master: master.into(), x, y, width: w, height: h, text: p.text.clone(), container: None, select: Some(false) },
         )?;
+        super::format::themed(s, cid)?;
         // Containers go behind their members.
         if let Some(page) = s.page() {
             let mut z: Vec<ShapeId> = page.z.iter().copied().filter(|i| *i != cid).collect();

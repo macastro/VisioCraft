@@ -6,9 +6,33 @@ use serde::{Deserialize, Serialize};
 use crate::cell::{Cell, CellValue};
 
 /// A shape's id, stable for the life of the document (collaboration and the journal use it).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
 pub struct ShapeId(pub u64);
+
+/// A number, or the text of one: as a map key an id is text in JSON, and inside a tagged message
+/// (the welcome of a live room) serde hands it over as such.
+impl<'de> Deserialize<'de> for ShapeId {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Id;
+        impl serde::de::Visitor<'_> for Id {
+            type Value = ShapeId;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a shape id")
+            }
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<ShapeId, E> {
+                Ok(ShapeId(v))
+            }
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<ShapeId, E> {
+                u64::try_from(v).map(ShapeId).map_err(E::custom)
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<ShapeId, E> {
+                v.parse().map(ShapeId).map_err(E::custom)
+            }
+        }
+        d.deserialize_any(Id)
+    }
+}
 
 impl std::fmt::Display for ShapeId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -126,6 +150,13 @@ pub struct GeomSection {
     pub no_fill: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_line: bool,
+    /// A face in shadow (the top or the side of a cube): 0 none, 1 light, 2 dark.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub shade: u8,
+}
+
+fn is_zero(v: &u8) -> bool {
+    *v == 0
 }
 
 /// Name of a geometry parameter cell.

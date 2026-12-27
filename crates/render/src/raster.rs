@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use tiny_skia::{FillRule, LineCap, LineJoin, Paint as SkPaint, PathBuilder, Pixmap, Shader, StrokeDash, Transform};
 use visiocraft_doc::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 
-use crate::scene::{Item, Paint, Scene, TextRun};
+use crate::scene::{Cap, Item, Paint, Scene, TextRun};
 
 /// What part of the page to draw: `origin` is the page point at the image's top-left (y-up page
 /// coordinates), `scale` pixels per inch.
@@ -70,18 +70,18 @@ fn paint_of(p: Paint) -> SkPaint<'static> {
 }
 
 thread_local! {
-    static GLYPHS: RefCell<HashMap<(String, u64), BezPath>> = RefCell::new(HashMap::new());
+    static GLYPHS: RefCell<HashMap<(String, String, u64), BezPath>> = RefCell::new(HashMap::new());
 }
 
 /// The outline of a text run in its own space, cached.
 fn run_outline(run: &TextRun) -> BezPath {
-    let key = (run.text.clone(), run.size.to_bits());
+    let key = (run.font.clone(), run.text.clone(), run.size.to_bits());
     GLYPHS.with(|g| {
         let mut g = g.borrow_mut();
         if let Some(p) = g.get(&key) {
             return p.clone();
         }
-        let p = visiocraft_text::outline(&run.text, run.size, Point::ZERO);
+        let p = visiocraft_text::outline_in(&run.font, &run.text, run.size, Point::ZERO);
         if g.len() > 20_000 {
             g.clear();
         }
@@ -116,11 +116,14 @@ fn draw_text(pm: &mut Pixmap, run: &TextRun, v: &View, bounds: Rect) {
             pm.stroke_path(&p, &paint, &st, Transform::identity(), None);
         }
     }
-    if run.underline {
-        let w = visiocraft_text::measure(&run.text, run.size);
+    for (on, height) in [(run.underline, -0.12), (run.strike, 0.26)] {
+        if !on {
+            continue;
+        }
+        let w = visiocraft_text::measure_in(&run.font, &run.text, run.size);
         let mut l = BezPath::new();
-        l.move_to(Point::new(0.0, -run.size * 0.12));
-        l.line_to(Point::new(w, -run.size * 0.12));
+        l.move_to(Point::new(0.0, run.size * height));
+        l.line_to(Point::new(w, run.size * height));
         if let Some(p) = sk_path(&(run.transform * l), v) {
             let st = tiny_skia::Stroke { width: (px_size * 0.06).max(1.0) as f32, ..Default::default() };
             pm.stroke_path(&p, &paint_of(run.paint), &st, Transform::identity(), None);
@@ -156,19 +159,56 @@ pub fn draw(pm: &mut Pixmap, scene: &Scene, v: &View) {
                     let w = (s.width * v.scale).max(0.75) as f32;
                     let dash =
                         if s.dash.is_empty() { None } else { StrokeDash::new(s.dash.iter().map(|d| (d * v.scale).max(0.5) as f32).collect(), 0.0) };
-                    let st = tiny_skia::Stroke { width: w, line_cap: LineCap::Butt, line_join: LineJoin::Round, dash, ..Default::default() };
+                    let cap = match s.cap {
+                        Cap::Flat => LineCap::Butt,
+                        Cap::Round => LineCap::Round,
+                        Cap::Extended => LineCap::Square,
+                    };
+                    let st = tiny_skia::Stroke { width: w, line_cap: cap, line_join: LineJoin::Round, dash, ..Default::default() };
                     pm.stroke_path(&p, &paint_of(s.paint), &st, Transform::identity(), None);
                 }
             }
             Item::Text { run, .. } => draw_text(pm, run, v, *b),
-            Item::Image { rect, png, .. } => {
-                if let Ok(img) = Pixmap::decode_png(png) {
-                    let (x0, y0) = v.to_px(Point::new(rect.x0, rect.y1));
-                    let sx = (rect.width() * v.scale) as f32 / img.width().max(1) as f32;
-                    let sy = (rect.height() * v.scale) as f32 / img.height().max(1) as f32;
-                    pm.draw_pixmap(0, 0, img.as_ref(), &tiny_skia::PixmapPaint::default(), Transform::from_row(sx, 0.0, 0.0, sy, x0, y0), None);
-                }
-            }
+            Item::Image { rect, png, clip, .. } => draw_image(pm, *rect, png, clip.as_ref(), v),
+        }
+    }
+}
+
+thread_local! {
+    static PICTURES: RefCell<HashMap<u64, Option<std::rc::Rc<Pixmap>>>> = RefCell::new(HashMap::new());
+}
+
+/// A PNG's pixels, kept: each tile of the canvas asks for them again.
+fn picture(png: &[u8]) -> Option<std::rc::Rc<Pixmap>> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    png.hash(&mut h);
+    let key = h.finish();
+    PICTURES.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.len() > 200 {
+            p.clear();
+        }
+        p.entry(key).or_insert_with(|| Pixmap::decode_png(png).ok().map(std::rc::Rc::new)).clone()
+    })
+}
+
+fn draw_image(pm: &mut Pixmap, rect: Rect, png: &[u8], clip: Option<&BezPath>, v: &View) {
+    let Some(img) = picture(png) else { return };
+    let (x0, y0) = v.to_px(Point::new(rect.x0, rect.y1));
+    let sx = (rect.width() * v.scale) as f32 / img.width().max(1) as f32;
+    let sy = (rect.height() * v.scale) as f32 / img.height().max(1) as f32;
+    let place = Transform::from_row(sx, 0.0, 0.0, sy, x0, y0);
+    let smooth = tiny_skia::FilterQuality::Bilinear;
+    match clip {
+        None => {
+            let how = tiny_skia::PixmapPaint { quality: smooth, ..Default::default() };
+            pm.draw_pixmap(0, 0, (*img).as_ref(), &how, place, None);
+        }
+        Some(c) => {
+            let Some(p) = sk_path(c, v) else { return };
+            let shader = tiny_skia::Pattern::new((*img).as_ref(), tiny_skia::SpreadMode::Pad, smooth, 1.0, place);
+            pm.fill_path(&p, &SkPaint { shader, anti_alias: true, ..SkPaint::default() }, FillRule::Winding, Transform::identity(), None);
         }
     }
 }
@@ -191,10 +231,15 @@ pub const TILE: u32 = 256;
 /// Renders one tile: tile (tx, ty) at `scale` covers page x from `tx*TILE/scale` and page y down
 /// from `-ty*TILE/scale` (tiles are anchored at the page origin, y-up).
 pub fn rasterize_tile(scene: &Scene, scale: f64, tx: i64, ty: i64) -> Option<Pixmap> {
-    let origin = Point::new(tx as f64 * TILE as f64 / scale, -(ty as f64) * TILE as f64 / scale);
-    let mut pm = Pixmap::new(TILE, TILE)?;
-    draw(&mut pm, scene, &View { origin, scale, width: TILE, height: TILE });
-    Some(pm)
+    // Drawn with a margin that is then cut off: a stroke that crosses the edge of the picture
+    // leaves a speck there.
+    const MARGIN: u32 = 32;
+    let side = TILE + 2 * MARGIN;
+    let m = f64::from(MARGIN) / scale;
+    let origin = Point::new(tx as f64 * TILE as f64 / scale - m, -(ty as f64) * TILE as f64 / scale + m);
+    let mut pm = Pixmap::new(side, side)?;
+    draw(&mut pm, scene, &View { origin, scale, width: side, height: side });
+    pm.clone_rect(tiny_skia::IntRect::from_xywh(MARGIN as i32, MARGIN as i32, TILE, TILE)?)
 }
 
 /// A retained tile cache: panning reuses tiles; any edit (a new scene version) or a zoom change
@@ -246,6 +291,92 @@ mod tests {
     use super::*;
     use crate::scene::{SceneOptions, build};
     use visiocraft_doc::{Document, Glue, Shape, ShapeId, ShapeKind, names};
+
+    #[test]
+    fn the_rounding_cell_rounds_corners() {
+        let mut d = Document::new();
+        let mut a = Shape::new(ShapeId(1), ShapeKind::Shape);
+        a.master = Some("flow.process".into());
+        for (n, v) in [(names::PIN_X, 2.0), (names::PIN_Y, 2.0), (names::WIDTH, 2.0), (names::HEIGHT, 1.0)] {
+            a.set(n, v);
+        }
+        let curves = |d: &Document| {
+            let scene = build(d, &d.pages[0], &SceneOptions::default());
+            let Some(crate::scene::Item::Path { path, .. }) = scene.items.first() else { return (0, 0.0) };
+            let n = path.elements().iter().filter(|e| matches!(e, visiocraft_doc::kurbo::PathEl::CurveTo(..))).count();
+            (n, visiocraft_doc::kurbo::Shape::area(path).abs())
+        };
+        d.pages[0].add(a.clone());
+        assert_eq!(curves(&d), (0, 2.0));
+        a.set(names::ROUNDING, 0.1);
+        d.pages[0].add(a.clone());
+        let (n, area) = curves(&d);
+        assert_eq!(n, 4);
+        // Four corners less, each r² − πr²/4.
+        assert!((area - (2.0 - 0.01 * (4.0 - std::f64::consts::PI))).abs() < 1e-4, "{area}");
+        // A radius beyond the shape stops at half its side.
+        a.set(names::ROUNDING, 9.0);
+        d.pages[0].add(a);
+        assert_eq!(curves(&d).0, 4);
+    }
+
+    #[test]
+    fn the_lines_of_a_class_run_between_its_parts() {
+        let mut d = Document::new();
+        let mut a = Shape::new(ShapeId(1), ShapeKind::Shape);
+        a.master = Some("uml.class".into());
+        for (n, v) in [(names::PIN_X, 2.0), (names::PIN_Y, 2.0), (names::WIDTH, 2.0), (names::HEIGHT, 2.0)] {
+            a.set(n, v);
+        }
+        a.text = Some("Pedido\n<<entity>>\n+int numero\n+total() Dinero\n+Date fecha".into());
+        d.pages[0].add(a);
+        let scene = build(&d, &d.pages[0], &SceneOptions::default());
+        let mut lines = Vec::new();
+        let mut words = Vec::new();
+        for i in &scene.items {
+            match i {
+                crate::scene::Item::Path { path, .. } => {
+                    let r = visiocraft_doc::kurbo::Shape::bounding_box(path);
+                    if r.height() < 1e-6 {
+                        lines.push(r.y0);
+                    }
+                }
+                crate::scene::Item::Text { run, .. } => words.push((run.text.clone(), run.transform.as_coeffs()[5], run.size, run.bold)),
+                crate::scene::Item::Image { .. } => {}
+            }
+        }
+        let order: Vec<&str> = words.iter().map(|w| w.0.as_str()).collect();
+        assert_eq!(order, ["<<entity>>", "Pedido", "+int numero", "+Date fecha", "+total() Dinero"]);
+        assert_eq!(lines.len(), 2);
+        for y in lines {
+            assert!(words.iter().all(|(_, base, size, _)| y > base + size * 0.7 || y < base - size * 0.15), "a line through the text: {y} {words:?}");
+        }
+        assert!(words[1].3 && !words[2].3, "only the name is bold");
+    }
+
+    /// A slanted side that crossed from a tile to the next left a speck on the screen.
+    #[test]
+    fn tiles_together_are_the_whole_picture() {
+        let mut d = Document::new();
+        let mut a = Shape::new(ShapeId(1), ShapeKind::Shape);
+        a.master = Some("flow.data".into());
+        a.set(names::PIN_X, 3.25);
+        a.set(names::PIN_Y, 6.0);
+        d.pages[0].add(a);
+        let scene = build(&d, &d.pages[0], &SceneOptions::default());
+        let scale = 69.29411764705883;
+        let side = TILE * 3;
+        let whole = rasterize(&scene, &View { origin: Point::new(0.0, f64::from(side) / scale), scale, width: side, height: side }, None).unwrap();
+        let mut worst = 0;
+        for (ty, tx) in (0..3).flat_map(|y| (0..3).map(move |x| (y, x))) {
+            let tile = rasterize_tile(&scene, scale, tx, ty - 3).unwrap();
+            for (i, p) in tile.pixels().iter().enumerate() {
+                let (x, y) = (i as u32 % TILE + tx as u32 * TILE, i as u32 / TILE + ty as u32 * TILE);
+                worst = worst.max(whole.pixel(x, y).unwrap().alpha().abs_diff(p.alpha()));
+            }
+        }
+        assert!(worst < 40, "{worst}");
+    }
 
     #[test]
     fn renders_a_small_drawing() {

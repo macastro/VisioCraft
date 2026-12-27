@@ -1,6 +1,6 @@
 # Asistente IA BYOK
 
-Estado: 2026-11-05 · código: `crates/ai`, `crates/engine/src/cmd/ai.rs`, `crates/ui-egui/src/assistant.rs`
+Estado: 2026-12-26 · código: `crates/ai`, `crates/engine/src/cmd/ai.rs`, `crates/ui-egui/src/assistant.rs`
 
 ## Qué es
 Un agente que usa herramientas sobre el dibujo, con **tu propia clave** de uno de 13 proveedores
@@ -16,6 +16,13 @@ y `propose_changes` con comandos tipados (los errores nombran el campo inventado
 compacta: `diagram_summary`, `graph_view`, `query_shapes` (paginado), `get_shape`, `validate`;
 `view_region` envía una imagen ≤ 768 px solo si se activa y el modelo tiene visión. Los resultados
 de herramientas se recortan a 6 000 caracteres.
+
+## En la ventana
+Chat lateral: Intro envía y Mayús+Intro cambia de línea; Detener corta al momento. La conversación
+continúa entre preguntas (los resultados viejos de herramientas se acortan y el dibujo se describe de
+nuevo), y cada pregunta tiene su propio límite de pasos y tokens. Los ajustes (proveedor, modelo,
+dirección, modo, límites) se guardan en `prefs.json`; la clave, aparte, en `ai-keys.json`, ambos en
+la carpeta de perfil (`%APPDATA%\VisioCraft`, `~/.config/visiocraft` o `VISIOCRAFT_PROFILE_DIR`).
 
 ## Modos
 | Modo | Puede |
